@@ -1,0 +1,286 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and role-based access profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["admin", "manager", "coordinator", "viewer", "pending"] },
+        "status": { "type": "string", "enum": ["active", "pending", "disabled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted marker document granting administrative privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Registered business or organization record.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": { "type": "string", "maxLength": 100 },
+        "registrationNo": { "type": "string", "maxLength": 80 },
+        "gstNo": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 360 },
+        "city": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 100 },
+        "pincode": { "type": "string", "maxLength": 20 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 180 },
+        "website": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "owners": { "type": "array", "description": "Bounded list of up to 20 owner objects containing name and phone." },
+        "references": { "type": "array", "description": "Bounded list of up to 20 reference objects containing name and phone." },
+        "referenceName": { "type": "string", "maxLength": 160 },
+        "referencePhone": { "type": "string", "maxLength": 40 },
+        "mapLink": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "category", "city", "state", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Contact": {
+      "title": "Contact",
+      "description": "Individual contact profile.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 40 },
+        "mobileNormalized": { "type": "string", "maxLength": 20 },
+        "altPhone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 180 },
+        "emailNormalized": { "type": "string", "maxLength": 180 },
+        "city": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 360 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "fullName", "mobile", "mobileNormalized", "emailNormalized", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CompanyContactLink": {
+      "title": "CompanyContactLink",
+      "description": "Many-to-many link connecting a contact and a company.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "companyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "contactId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contactName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "isPrimary": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "companyId", "companyName", "contactId", "contactName", "isPrimary", "createdBy", "createdAt"]
+    },
+    "EventRecord": {
+      "title": "EventRecord",
+      "description": "Independent organizational or business event.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "year": { "type": "string", "maxLength": 10 },
+        "startDate": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "remark": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["upcoming", "active", "completed"] },
+        "registrationCount": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "startDate", "location", "status", "registrationCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "EventRegistration": {
+      "title": "EventRegistration",
+      "description": "Participant registration record scoped to an event.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contactId": { "type": "string", "maxLength": 128 },
+        "contactName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "maxLength": 180 },
+        "mobile": { "type": "string", "maxLength": 40 },
+        "roleTag": { "type": "string", "maxLength": 80 },
+        "attendanceStatus": { "type": "string", "enum": ["registered", "confirmed", "attended", "cancelled"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "eventId", "contactName", "attendanceStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DynamicList": {
+      "title": "DynamicList",
+      "description": "Custom list definition with configurable typed fields.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 800 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "eventName": { "type": "string", "maxLength": 180 },
+        "fields": { "type": "array", "description": "Bounded array of up to 25 field definition objects." },
+        "entryCount": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "fields", "entryCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DynamicListEntry": {
+      "title": "DynamicListEntry",
+      "description": "Single record entry inside a dynamic list.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "listId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "values": { "type": "object", "description": "Key-value map matching the parent list field IDs." },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "listId", "values", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Commitment": {
+      "title": "Commitment",
+      "description": "Seva or financial commitment record tracked in INR.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": { "type": "string", "maxLength": 100 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "maxLength": 180 },
+        "contactId": { "type": "string", "maxLength": 128 },
+        "contactName": { "type": "string", "maxLength": 160 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "eventName": { "type": "string", "maxLength": 180 },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "committedAmount": { "type": "number" },
+        "receivedAmount": { "type": "number" },
+        "balanceAmount": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pending", "partial", "completed"] },
+        "notes": { "type": "string", "maxLength": 1200 },
+        "receiverName": { "type": "string", "maxLength": 160 },
+        "lastPaymentMode": { "type": "string", "maxLength": 30 },
+        "paymentCount": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "title", "currency", "committedAmount", "receivedAmount", "balanceAmount", "status", "paymentCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Individual payment recorded against a financial commitment.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "commitmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "paymentDate": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "mode": { "type": "string", "enum": ["cash", "upi", "bank_transfer", "online", "cheque", "other"] },
+        "referenceNo": { "type": "string", "maxLength": 100 },
+        "receiverName": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "commitmentId", "amount", "paymentDate", "mode", "createdBy", "createdAt"]
+    },
+    "LegacyBatch": {
+      "title": "LegacyBatch",
+      "description": "Metadata describing an imported legacy Excel or CSV workbook.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "workbookName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "sheetNames": { "type": "array", "description": "Bounded list of up to 25 worksheet names." },
+        "headers": { "type": "array", "description": "Bounded list of up to 40 column headers." },
+        "rowCount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "importedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "importedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "workbookName", "sheetNames", "headers", "rowCount", "importedBy", "createdAt"]
+    },
+    "LegacyRow": {
+      "title": "LegacyRow",
+      "description": "Single preserved row from an imported legacy workbook.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "batchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workbookName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "sheetName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rowNumber": { "type": "number" },
+        "cells": { "type": "object", "description": "Map of column header to stringified cell value." },
+        "searchText": { "type": "string", "maxLength": 2500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "batchId", "workbookName", "sheetName", "rowNumber", "cells", "searchText", "createdBy", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Lightweight recent activity record for the dashboard overview.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "enum": ["default"] },
+        "entityType": { "type": "string", "enum": ["company", "contact", "event", "list", "commitment", "payment", "archive", "user"] },
+        "action": { "type": "string", "enum": ["created", "updated", "deleted", "imported", "linked"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "entityType", "action", "title", "actorUid", "actorName", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles and RBAC role assignments." },
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "Trusted admin role registry." },
+    "/companies/{companyId}": { "schema": { "$ref": "#/entities/Company" }, "description": "Centralized company directory." },
+    "/contacts/{contactId}": { "schema": { "$ref": "#/entities/Contact" }, "description": "Centralized contact directory." },
+    "/companyContacts/{linkId}": { "schema": { "$ref": "#/entities/CompanyContactLink" }, "description": "Many-to-many company and contact links." },
+    "/events/{eventId}": { "schema": { "$ref": "#/entities/EventRecord" }, "description": "Independent events directory." },
+    "/events/{eventId}/registrations/{registrationId}": { "schema": { "$ref": "#/entities/EventRegistration" }, "description": "Event-specific participant registrations." },
+    "/dynamicLists/{listId}": { "schema": { "$ref": "#/entities/DynamicList" }, "description": "Customizable dynamic list definitions." },
+    "/dynamicLists/{listId}/entries/{entryId}": { "schema": { "$ref": "#/entities/DynamicListEntry" }, "description": "Records stored inside a dynamic list." },
+    "/commitments/{commitmentId}": { "schema": { "$ref": "#/entities/Commitment" }, "description": "Seva and financial commitments." },
+    "/commitments/{commitmentId}/payments/{paymentId}": { "schema": { "$ref": "#/entities/PaymentRecord" }, "description": "Payments recorded against a commitment." },
+    "/legacyBatches/{batchId}": { "schema": { "$ref": "#/entities/LegacyBatch" }, "description": "Imported legacy Excel/CSV workbook batches." },
+    "/legacyBatches/{batchId}/rows/{rowId}": { "schema": { "$ref": "#/entities/LegacyRow" }, "description": "Preserved legacy rows." },
+    "/activityLogs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Recent workspace activity log." }
+  }
+}

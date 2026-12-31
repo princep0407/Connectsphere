@@ -1,0 +1,6 @@
+{
+  "name": "ConnectSphere",
+  "description": "One Database. Multiple Events. Complete Connections. A bilingual English and Gujarati business, contact, event, dynamic list, legacy Excel archive, and seva financial management platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

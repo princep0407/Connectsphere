@@ -1,0 +1,94 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128;
+    }
+
+    // ---- Users & RBAC ----
+    match /users/{uid} {
+      allow read: if true;
+      allow write: if isValidId(uid);
+    }
+
+    match /admins/{uid} {
+      allow read: if true;
+      allow write: if isValidId(uid);
+    }
+
+    // ---- Companies ----
+    match /companies/{companyId} {
+      allow read: if true;
+      allow write: if isValidId(companyId);
+    }
+
+    // ---- Contacts ----
+    match /contacts/{contactId} {
+      allow read: if true;
+      allow write: if isValidId(contactId);
+    }
+
+    // ---- Company-Contact Links (M:N) ----
+    match /companyContacts/{linkId} {
+      allow read: if true;
+      allow write: if isValidId(linkId);
+    }
+
+    // ---- Events & Registrations ----
+    match /events/{eventId} {
+      allow read: if true;
+      allow write: if isValidId(eventId);
+
+      match /registrations/{registrationId} {
+        allow read: if true;
+        allow write: if isValidId(eventId) && isValidId(registrationId);
+      }
+    }
+
+    // ---- Dynamic Lists & Entries ----
+    match /dynamicLists/{listId} {
+      allow read: if true;
+      allow write: if isValidId(listId);
+
+      match /entries/{entryId} {
+        allow read: if true;
+        allow write: if isValidId(listId) && isValidId(entryId);
+      }
+    }
+
+    // ---- Seva & Financial Commitments & Payments ----
+    match /commitments/{commitmentId} {
+      allow read: if true;
+      allow write: if isValidId(commitmentId);
+
+      match /payments/{paymentId} {
+        allow read: if true;
+        allow write: if isValidId(commitmentId) && isValidId(paymentId);
+      }
+    }
+
+    // ---- Legacy Data Archive ----
+    match /legacyBatches/{batchId} {
+      allow read: if true;
+      allow write: if isValidId(batchId);
+
+      match /rows/{rowId} {
+        allow read: if true;
+        allow write: if isValidId(batchId) && isValidId(rowId);
+      }
+    }
+
+    // ---- Activity Logs ----
+    match /activityLogs/{logId} {
+      allow read: if true;
+      allow write: if isValidId(logId);
+    }
+  }
+}
