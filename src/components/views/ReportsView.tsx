@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, ExternalLink, Filter, Printer, Search, Users, X } from 'lucide-react';
+import { Building2, CalendarDays, ExternalLink, Filter, Search, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bar,
@@ -23,23 +23,13 @@ import {
   listLegacyBatches,
 } from '../../lib/firestoreService';
 import {
-  exportToCSV,
-  exportToExcel,
-  exportWorkbookToExcel,
   formatDate,
   formatINR,
   formatNumberIN,
   getCompanyReferences,
   normalizePhone,
 } from '../../lib/format';
-import {
-  exportCompanyAnalyticsPdf,
-  exportEventAnalyticsPdf,
-  exportEventWiseDetailedLogPdf,
-  exportFullAnalyticsPdf,
-  exportSpotlightAnalyticsPdf,
-  pdfINR,
-} from '../../lib/pdfExport';
+import { pdfINR } from '../../lib/pdfExport';
 import type {
   AttendanceStatus,
   Commitment,
@@ -53,6 +43,13 @@ import type {
   NavSection,
   PaymentMode,
 } from '../../types/models';
+import {
+  ColumnExportModal,
+  type ColumnExportRequest,
+  type ExportColumnDef,
+  type ExportPrintFormat,
+  type ExportSectionRequest,
+} from '../ui/ColumnExportModal';
 import { Button, ExportGroup, SectionHeader, SelectInput, SkeletonRows, TextInput } from '../ui/Primitives';
 
 export function ReportsView({
@@ -60,7 +57,8 @@ export function ReportsView({
 }: {
   onNavigate?: (section: NavSection, recordId?: string) => void;
 }) {
-  const { notify, t } = useApp();
+  const { t } = useApp();
+  const [exportReq, setExportReq] = useState<ColumnExportRequest | null>(null);
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -395,43 +393,137 @@ export function ReportsView({
     };
   }, [allRegs, commitments, doesRegMatchCompany, eventMap, selectedCompanyObj, selectedEventObj, spotlightMode, t, yearFilter]);
 
-  const handleExportSpotlight = () => {
+  const buildScopeLabel = () => {
+    const parts = [
+      `Year: ${yearFilter === 'all' ? 'All Years' : yearFilter}`,
+      `Event: ${selectedEventObj ? selectedEventObj.name : 'All Events'}`,
+      `Company: ${selectedCompanyObj ? selectedCompanyObj.name : 'All Companies'}`,
+    ];
+    if (companyCatFilter !== 'all') parts.push(`Category: ${companyCatFilter}`);
+    if (onlyActiveCompanies) parts.push('Active in Events/Seva Only');
+    return parts.join(' | ');
+  };
+
+  type SpotlightPeopleItem = {
+    personName: string;
+    companyName: string;
+    mobile: string;
+    eventName: string;
+    roleLabel: string;
+    statusLabel: string;
+    notes: string;
+  };
+
+  const getSpotlightSections = (): ExportSectionRequest[] => {
+    if (!spotlightData) return [];
+    const sections: ExportSectionRequest[] = [];
+    const peopleCols: ExportColumnDef<SpotlightPeopleItem>[] = [
+      { key: 'personName', label: 'Full Name', value: (r) => r.personName },
+      { key: 'companyName', label: 'Company', value: (r) => r.companyName || '-' },
+      { key: 'mobile', label: 'Mobile', value: (r) => r.mobile || '-' },
+      { key: 'eventName', label: 'Event', value: (r) => r.eventName || '-' },
+      { key: 'roleLabel', label: 'Role / Seva', value: (r) => r.roleLabel },
+      { key: 'statusLabel', label: 'Attendance / Status', value: (r) => r.statusLabel },
+      { key: 'notes', label: 'Notes', defaultSelected: false, value: (r) => r.notes || '' },
+    ];
+    sections.push({
+      id: 'spotlight_people',
+      title: `Participants & Invitees (${spotlightMode})`,
+      sheetName: 'Participants & Invitees',
+      columns: peopleCols,
+      rows: spotlightData.filteredPeopleRows,
+    });
+
+    if (spotlightData.cmts.length > 0) {
+      const sevaCols: ExportColumnDef<Commitment>[] = [
+        {
+          key: 'eventName',
+          label: 'Event',
+          value: (cm) => cm.eventName || eventMap.get(cm.eventId || '')?.name || '-',
+        },
+        {
+          key: 'companyOrContact',
+          label: 'Company / Contact',
+          value: (cm) => cm.companyName || cm.contactName || '-',
+        },
+        { key: 'title', label: 'Seva Purpose', value: (cm) => cm.title },
+        {
+          key: 'sankalp',
+          label: 'Sankalp (INR)',
+          rightAlign: true,
+          value: (cm) => Number(cm.committedAmount || 0),
+          pdfValue: (cm) => pdfINR(Number(cm.committedAmount || 0)),
+          footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + Number(r.committedAmount || 0), 0)),
+        },
+        {
+          key: 'deposit',
+          label: 'Deposit (INR)',
+          rightAlign: true,
+          value: (cm) => Number(cm.receivedAmount || 0),
+          pdfValue: (cm) => pdfINR(Number(cm.receivedAmount || 0)),
+          footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + Number(r.receivedAmount || 0), 0)),
+        },
+        {
+          key: 'pending',
+          label: 'Pending (INR)',
+          rightAlign: true,
+          value: (cm) => Number(cm.balanceAmount || 0),
+          pdfValue: (cm) => pdfINR(Number(cm.balanceAmount || 0)),
+          footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + Number(r.balanceAmount || 0), 0)),
+        },
+        { key: 'mode', label: 'Mode', value: (cm) => modeText(cm.lastPaymentMode) },
+        { key: 'receiverName', label: 'Receiver Name', value: (cm) => cm.receiverName || '-' },
+        { key: 'status', label: 'Status', defaultSelected: false, value: (cm) => cm.status },
+      ];
+      sections.push({
+        id: 'spotlight_seva',
+        title: 'Seva History',
+        sheetName: 'Seva History',
+        columns: sevaCols,
+        rows: spotlightData.cmts,
+      });
+    }
+    return sections;
+  };
+
+  const openSpotlightExport = (format: ExportPrintFormat) => {
     if (!spotlightData) return;
     const slugEvent = selectedEventObj ? selectedEventObj.name.replace(/\s+/g, '_') : 'all_events';
     const slugComp = selectedCompanyObj ? selectedCompanyObj.name.replace(/\s+/g, '_') : 'all_companies';
-    exportToCSV(
-      `analytics_${slugEvent}_${slugComp}`,
-      ['Type', 'Event', 'Company', 'Invited / Contact Name', 'Mobile', 'Role / Seva Title', 'Attendance / Status', 'Sankalp (INR)', 'Deposit (INR)', 'Pending (INR)', 'Notes'],
-      [
-        ...spotlightData.regs.map((r) => [
-          'Invited',
-          eventMap.get(r.eventId)?.name || '',
-          r.companyName || '',
-          r.contactName,
-          r.mobile || '',
-          r.roleTag || 'Invitee',
-          r.attendanceStatus,
-          '',
-          '',
-          '',
-          r.notes || '',
-        ]),
-        ...spotlightData.cmts.map((cm) => [
-          'Seva',
-          cm.eventName || eventMap.get(cm.eventId || '')?.name || '',
-          cm.companyName || '',
-          cm.contactName || '',
-          '',
-          cm.title,
-          cm.status,
-          cm.committedAmount,
-          cm.receivedAmount,
-          cm.balanceAmount,
-          cm.notes || '',
-        ]),
-      ]
-    );
-    notify(t('exportedSuccess'), 'info');
+    const titleTarget = [selectedEventObj?.name, selectedCompanyObj?.name].filter(Boolean).join(' | ');
+    setExportReq({
+      storageKey: 'reports_spotlight',
+      title: `Particular Analytics: ${titleTarget}`,
+      subtitle: buildScopeLabel(),
+      filename: `analytics_${slugEvent}_${slugComp}`,
+      initialFormat: format,
+      executiveKpis: [
+        {
+          label: 'Participants / Total',
+          value: `${formatNumberIN(spotlightData.participatedTotal)} / ${formatNumberIN(spotlightData.peopleRows.length)}`,
+          sublabel: `Attended: ${spotlightData.attended} | Seva: ${spotlightData.cmts.length}`,
+          tone: 'indigo',
+        },
+        {
+          label: selectedCompanyObj ? 'Events Involved' : 'Companies Involved',
+          value: formatNumberIN(selectedCompanyObj ? spotlightData.uniqueEventsCount : spotlightData.uniqueCompaniesCount),
+          tone: 'slate',
+        },
+        {
+          label: 'Total Sankalp',
+          value: pdfINR(spotlightData.sankalp),
+          sublabel: `Deposit: ${pdfINR(spotlightData.deposit)}`,
+          tone: 'emerald',
+        },
+        {
+          label: 'Pending Balance',
+          value: pdfINR(spotlightData.pending),
+          sublabel: `Collection Rate: ${spotlightData.rate}%`,
+          tone: 'amber',
+        },
+      ],
+      sections: getSpotlightSections(),
+    });
   };
 
   // ---------- EVENT-WISE ANALYTICS ----------
@@ -772,318 +864,326 @@ export function ReportsView({
     return rows.sort((a, b) => (b.year || '').localeCompare(a.year || '') || a.eventName.localeCompare(b.eventName));
   }, [allRegs, commitments, doesRegMatchCompany, eventFilter, eventMap, roleFilter, selectedCompanyObj, t, yearFilter]);
 
-  const handleExportEventAnalytics = () => {
-    exportToCSV(
-      `event_wise_analytics_${yearFilter}`,
-      [
-        'Event',
-        'Year',
-        'Start Date',
-        'Location',
-        'Status',
-        'Who Participated (Names)',
-        'Participated Count',
-        'Invited Names',
-        'Total Invited',
-        'Invitees',
-        'Yajmans',
-        'Attended',
-        'Attendance %',
-        'Companies',
-        'Seva Count',
-        'Sankalp (INR)',
-        'Deposit (INR)',
-        'Pending (INR)',
-        'Collection %',
-      ],
-      eventAnalytics.map((r) => [
-        r.event.name,
-        r.year,
-        r.event.startDate,
-        r.event.location,
-        r.event.status,
-        r.participatedNames.join('; '),
-        r.participatedNames.length,
-        r.invitedNames.join('; '),
-        r.totalRegs,
-        r.invitees,
-        r.yajmans,
-        r.attended,
-        `${r.attendancePct}%`,
-        r.companiesCount,
-        r.sevaCount,
-        r.sankalp,
-        r.deposit,
-        r.pending,
-        `${r.rate}%`,
-      ])
-    );
-    notify(t('exportedSuccess'), 'info');
-  };
+  type EventAnalyticsRow = (typeof eventAnalytics)[number];
+  type CompanyAnalyticsRow = (typeof filteredCompanyAnalytics)[number];
+  type EventWiseLogRow = (typeof eventWiseRows)[number];
+  type SummaryMetricRow = { section: string; metric: string; value: string | number };
 
-  const handleExportCompanyAnalytics = () => {
-    exportToCSV(
-      `company_wise_analytics_${yearFilter}`,
-      [
-        'Company',
-        'Category',
-        'City',
-        'Primary Owner',
-        'Owners Count',
-        'References Count',
-        'Events Invited Count',
-        'Events List',
-        'Participated Names',
-        'Invited Names',
-        'Event Attendance (Attended / Invited)',
-        'Seva Count',
-        'Total Sankalp (INR)',
-        'Total Deposit (INR)',
-        'Pending Balance (INR)',
-        'Collection %',
-      ],
-      filteredCompanyAnalytics.map((r) => [
-        r.company.name,
-        r.company.category,
-        r.company.city,
-        r.primaryOwner,
-        r.ownersCount,
-        r.refsCount,
-        r.eventsInvitedCount,
-        r.eventNames.join('; '),
-        r.participatedNames.join('; '),
-        r.invitedNames.join('; '),
-        `${r.attendedCount}/${r.registrationsCount}`,
-        r.sevaCount,
-        r.sankalp,
-        r.deposit,
-        r.pending,
-        `${r.rate}%`,
-      ])
-    );
-    notify(t('exportedSuccess'), 'info');
-  };
+  const eventAnalyticsColumns: ExportColumnDef<EventAnalyticsRow>[] = [
+    { key: 'eventName', label: 'Event', value: (r) => r.event.name },
+    { key: 'year', label: 'Year', value: (r) => r.year || '-' },
+    { key: 'startDate', label: 'Start Date', defaultSelected: false, value: (r) => formatDate(r.event.startDate) },
+    { key: 'location', label: 'Location', value: (r) => r.event.location || '-' },
+    { key: 'status', label: 'Status', defaultSelected: false, value: (r) => r.event.status || '-' },
+    { key: 'whoParticipated', label: 'Who Participated (Names)', value: (r) => r.participatedNames.join(', ') || '-' },
+    {
+      key: 'participatedCount',
+      label: 'Participated Count',
+      rightAlign: true,
+      defaultSelected: false,
+      value: (r) => r.participatedNames.length,
+      footTotal: (rows) => String(rows.reduce((s, r) => s + r.participatedNames.length, 0)),
+    },
+    { key: 'invitedNames', label: 'Invited Names', value: (r) => r.invitedNames.join(', ') || '-' },
+    {
+      key: 'totalInvited',
+      label: 'Total Invited',
+      rightAlign: true,
+      value: (r) => r.totalRegs,
+      footTotal: (rows) => String(rows.reduce((s, r) => s + r.totalRegs, 0)),
+    },
+    {
+      key: 'invitees',
+      label: 'Invitees',
+      rightAlign: true,
+      defaultSelected: false,
+      value: (r) => r.invitees,
+      footTotal: (rows) => String(rows.reduce((s, r) => s + r.invitees, 0)),
+    },
+    {
+      key: 'yajmans',
+      label: 'Yajmans',
+      rightAlign: true,
+      value: (r) => r.yajmans,
+      footTotal: (rows) => String(rows.reduce((s, r) => s + r.yajmans, 0)),
+    },
+    {
+      key: 'attended',
+      label: 'Attended',
+      rightAlign: true,
+      value: (r) => r.attended,
+      footTotal: (rows) => String(rows.reduce((s, r) => s + r.attended, 0)),
+    },
+    { key: 'attendancePct', label: 'Attendance %', rightAlign: true, defaultSelected: false, value: (r) => `${r.attendancePct}%` },
+    {
+      key: 'companies',
+      label: 'Companies',
+      rightAlign: true,
+      value: (r) => r.companiesCount,
+    },
+    {
+      key: 'sevaCount',
+      label: 'Seva Count',
+      rightAlign: true,
+      value: (r) => r.sevaCount,
+      footTotal: (rows) => String(rows.reduce((s, r) => s + r.sevaCount, 0)),
+    },
+    {
+      key: 'sankalp',
+      label: 'Sankalp (INR)',
+      rightAlign: true,
+      value: (r) => r.sankalp,
+      pdfValue: (r) => pdfINR(r.sankalp),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + r.sankalp, 0)),
+    },
+    {
+      key: 'deposit',
+      label: 'Deposit (INR)',
+      rightAlign: true,
+      value: (r) => r.deposit,
+      pdfValue: (r) => pdfINR(r.deposit),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + r.deposit, 0)),
+    },
+    {
+      key: 'pending',
+      label: 'Pending (INR)',
+      rightAlign: true,
+      value: (r) => r.pending,
+      pdfValue: (r) => pdfINR(r.pending),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + r.pending, 0)),
+    },
+    { key: 'rate', label: 'Collection %', rightAlign: true, value: (r) => `${r.rate}%` },
+  ];
 
-  const handleExportEventWise = () => {
-    exportToCSV(
-      `event_wise_${roleFilter}_${yearFilter}`,
-      ['Event', 'Year', 'Category / Role', 'Invited / Donor Name & Company', 'Mobile', 'Sankalp (INR)', 'Deposit (INR)', 'Pending (INR)', 'Mode', 'Receiver Name', 'Status'],
-      eventWiseRows.map((row) => [
-        row.eventName,
-        row.year,
-        row.categoryLabel,
-        row.nameOrCompany,
-        row.mobile,
-        row.sankalp ?? '',
-        row.deposit ?? '',
-        row.pending ?? '',
-        row.mode === '—' ? '' : row.mode,
-        row.receiverName,
-        row.status,
-      ])
-    );
-    notify(t('exportedSuccess'), 'info');
-  };
+  const companyAnalyticsColumns: ExportColumnDef<CompanyAnalyticsRow>[] = [
+    { key: 'company', label: 'Company', value: (r) => r.company.name },
+    { key: 'category', label: 'Category', value: (r) => r.company.category || '-' },
+    { key: 'city', label: 'City', value: (r) => r.company.city || '-' },
+    { key: 'primaryOwner', label: 'Primary Owner', value: (r) => r.primaryOwner || '-' },
+    { key: 'ownersCount', label: 'Owners Count', rightAlign: true, defaultSelected: false, value: (r) => r.ownersCount },
+    { key: 'refsCount', label: 'References Count', rightAlign: true, defaultSelected: false, value: (r) => r.refsCount },
+    {
+      key: 'eventsCount',
+      label: 'Events Invited',
+      rightAlign: true,
+      value: (r) => r.eventsInvitedCount,
+      footTotal: (rows) => String(rows.reduce((s, r) => s + r.eventsInvitedCount, 0)),
+    },
+    { key: 'eventsList', label: 'Events List', value: (r) => r.eventNames.join(', ') || '-' },
+    { key: 'participatedNames', label: 'Participated Names', value: (r) => r.participatedNames.join(', ') || '-' },
+    { key: 'invitedNames', label: 'Invited Names', value: (r) => r.invitedNames.join(', ') || '-' },
+    {
+      key: 'attendance',
+      label: 'Attended / Invited',
+      rightAlign: true,
+      value: (r) => (r.registrationsCount > 0 ? `${r.attendedCount}/${r.registrationsCount}` : '-'),
+    },
+    {
+      key: 'sevaCount',
+      label: 'Seva Count',
+      rightAlign: true,
+      value: (r) => r.sevaCount,
+      footTotal: (rows) => String(rows.reduce((s, r) => s + r.sevaCount, 0)),
+    },
+    {
+      key: 'sankalp',
+      label: 'Total Sankalp (INR)',
+      rightAlign: true,
+      value: (r) => r.sankalp,
+      pdfValue: (r) => pdfINR(r.sankalp),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + r.sankalp, 0)),
+    },
+    {
+      key: 'deposit',
+      label: 'Total Deposit (INR)',
+      rightAlign: true,
+      value: (r) => r.deposit,
+      pdfValue: (r) => pdfINR(r.deposit),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + r.deposit, 0)),
+    },
+    {
+      key: 'pending',
+      label: 'Pending Balance (INR)',
+      rightAlign: true,
+      value: (r) => r.pending,
+      pdfValue: (r) => pdfINR(r.pending),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + r.pending, 0)),
+    },
+    { key: 'rate', label: 'Collection %', rightAlign: true, value: (r) => (r.sevaCount > 0 ? `${r.rate}%` : '-') },
+  ];
 
-  const handleExportSummary = () => {
-    exportToCSV(
-      'connectsphere_summary_report',
-      ['Section', 'Metric', 'Value'],
-      [
-        ['Directory', 'Companies', companies.length],
-        ['Directory', 'Contacts', contacts.length],
-        ['Operations', 'Events', events.length],
-        ['Operations', 'Dynamic Lists', lists.length],
-        ['Archive', 'Imported Workbooks', batches.length],
-        ['Archive', 'Archived Rows', archiveRowsTotal],
-        ['Finance', 'Total Committed (INR)', financeSummary.committed],
-        ['Finance', 'Total Received (INR)', financeSummary.received],
-        ['Finance', 'Pending Balance (INR)', financeSummary.balance],
-        ['Finance', 'Collection Rate (%)', financeSummary.rate],
-      ]
-    );
-    notify(t('exportedSuccess'), 'info');
-  };
+  const eventWiseLogColumns: ExportColumnDef<EventWiseLogRow>[] = [
+    { key: 'eventName', label: 'Event', value: (r) => r.eventName },
+    { key: 'year', label: 'Year', value: (r) => r.year || '-' },
+    { key: 'categoryLabel', label: 'Category / Role', value: (r) => r.categoryLabel },
+    { key: 'nameOrCompany', label: 'Invited / Donor Name & Company', value: (r) => r.nameOrCompany || '-' },
+    { key: 'mobile', label: 'Mobile', value: (r) => r.mobile || '-' },
+    {
+      key: 'sankalp',
+      label: 'Sankalp (INR)',
+      rightAlign: true,
+      value: (r) => (r.sankalp !== null ? r.sankalp : ''),
+      pdfValue: (r) => (r.sankalp !== null ? pdfINR(r.sankalp) : '-'),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + Number(r.sankalp || 0), 0)),
+    },
+    {
+      key: 'deposit',
+      label: 'Deposit (INR)',
+      rightAlign: true,
+      value: (r) => (r.deposit !== null ? r.deposit : ''),
+      pdfValue: (r) => (r.deposit !== null ? pdfINR(r.deposit) : '-'),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + Number(r.deposit || 0), 0)),
+    },
+    {
+      key: 'pending',
+      label: 'Pending (INR)',
+      rightAlign: true,
+      value: (r) => (r.pending !== null ? r.pending : ''),
+      pdfValue: (r) => (r.pending !== null ? pdfINR(r.pending) : '-'),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + Number(r.pending || 0), 0)),
+    },
+    { key: 'mode', label: 'Mode', value: (r) => (r.mode === '—' ? '' : r.mode) },
+    { key: 'receiverName', label: 'Receiver Name', value: (r) => r.receiverName || '-' },
+    { key: 'status', label: 'Status', value: (r) => r.status },
+  ];
 
-  const buildScopeLabel = () => {
-    const parts = [
-      `Year: ${yearFilter === 'all' ? 'All Years' : yearFilter}`,
-      `Event: ${selectedEventObj ? selectedEventObj.name : 'All Events'}`,
-      `Company: ${selectedCompanyObj ? selectedCompanyObj.name : 'All Companies'}`,
-    ];
-    if (companyCatFilter !== 'all') parts.push(`Category: ${companyCatFilter}`);
-    if (onlyActiveCompanies) parts.push('Active in Events/Seva Only');
-    return parts.join(' | ');
-  };
-
-  const toPdfEventRows = () =>
-    eventAnalytics.map((r) => ({
-      eventName: r.event.name,
-      year: r.year,
-      startDate: r.event.startDate,
-      location: r.event.location,
-      status: r.event.status,
-      participatedNames: r.participatedNames,
-      invitedNames: r.invitedNames,
-      totalRegs: r.totalRegs,
-      yajmans: r.yajmans,
-      attended: r.attended,
-      attendancePct: r.attendancePct,
-      companiesCount: r.companiesCount,
-      sevaCount: r.sevaCount,
-      sankalp: r.sankalp,
-      deposit: r.deposit,
-      pending: r.pending,
-      rate: r.rate,
-    }));
-
-  const toPdfCompanyRows = () =>
-    filteredCompanyAnalytics.map((r) => ({
-      companyName: r.company.name,
-      category: r.company.category,
-      city: r.company.city,
-      primaryOwner: r.primaryOwner,
-      ownersCount: r.ownersCount,
-      refsCount: r.refsCount,
-      eventsInvitedCount: r.eventsInvitedCount,
-      eventNames: r.eventNames,
-      participatedNames: r.participatedNames,
-      invitedNames: r.invitedNames,
-      registrationsCount: r.registrationsCount,
-      attendedCount: r.attendedCount,
-      sevaCount: r.sevaCount,
-      sankalp: r.sankalp,
-      deposit: r.deposit,
-      pending: r.pending,
-      rate: r.rate,
-    }));
-
-  const buildSpotlightPdfPayload = () => {
-    if (!spotlightData) return null;
-    const titleTarget = [selectedEventObj?.name, selectedCompanyObj?.name].filter(Boolean).join(' | ');
-    const subParts: string[] = [];
-    if (selectedEventObj) {
-      subParts.push(
-        [eventYearOf(selectedEventObj), formatDate(selectedEventObj.startDate), selectedEventObj.location]
-          .filter(Boolean)
-          .join(' | ')
-      );
-    }
-    if (selectedCompanyObj) {
-      subParts.push(
-        [selectedCompanyObj.category, selectedCompanyObj.city, selectedCompanyObj.phone]
-          .filter(Boolean)
-          .join(' | ')
-      );
-    }
-    return {
-      title: `Particular Analytics: ${titleTarget}`,
-      subtitle: subParts.join('  —  ') || buildScopeLabel(),
-      kpis: [
+  const openEventAnalyticsExport = (format: ExportPrintFormat) => {
+    setExportReq({
+      storageKey: 'reports_event_analytics',
+      title: 'Event-Wise Analytics Report',
+      subtitle: buildScopeLabel(),
+      filename: `event_wise_analytics_${yearFilter}`,
+      initialFormat: format,
+      sections: [
         {
-          label: 'Participants / Total',
-          value: `${formatNumberIN(spotlightData.participatedTotal)} / ${formatNumberIN(spotlightData.peopleRows.length)}`,
-          sublabel: `Attended: ${spotlightData.attended} | Seva: ${spotlightData.cmts.length} | Invited: ${spotlightData.confirmed + spotlightData.registered}`,
-          tone: 'indigo' as const,
+          id: 'event_analytics',
+          title: 'Event-Wise Analytics',
+          sheetName: 'Event Analytics',
+          columns: eventAnalyticsColumns,
+          rows: eventAnalytics,
         },
+      ],
+    });
+  };
+
+  const openCompanyAnalyticsExport = (format: ExportPrintFormat) => {
+    setExportReq({
+      storageKey: 'reports_company_analytics',
+      title: 'Company-Wise Analytics Report',
+      subtitle: buildScopeLabel(),
+      filename: `company_wise_analytics_${yearFilter}`,
+      initialFormat: format,
+      executiveKpis: [
         {
-          label: selectedCompanyObj ? 'Events Participated / Invited' : 'Companies Involved',
-          value: formatNumberIN(selectedCompanyObj ? spotlightData.uniqueEventsCount : spotlightData.uniqueCompaniesCount),
-          sublabel: `Seva Records: ${spotlightData.cmts.length}`,
-          tone: 'slate' as const,
+          label: 'Total Companies',
+          value: formatNumberIN(filteredCompanyAnalytics.length),
+          sublabel: `${companyAnalyticsTotals.withEvents} in Events`,
+          tone: 'slate',
         },
         {
           label: 'Total Sankalp',
-          value: pdfINR(spotlightData.sankalp),
-          sublabel: `Deposit: ${pdfINR(spotlightData.deposit)}`,
-          tone: 'emerald' as const,
+          value: pdfINR(companyAnalyticsTotals.sankalp),
+          tone: 'indigo',
+        },
+        {
+          label: 'Total Deposit',
+          value: pdfINR(companyAnalyticsTotals.deposit),
+          tone: 'emerald',
         },
         {
           label: 'Pending Balance',
-          value: pdfINR(spotlightData.pending),
-          sublabel: `Collection Rate: ${spotlightData.rate}%`,
-          tone: 'amber' as const,
+          value: pdfINR(companyAnalyticsTotals.pending),
+          tone: 'amber',
         },
       ],
-      peopleTitle:
-        spotlightMode === 'all'
-          ? 'Participants & Invitees List'
-          : `Participants & Invitees List (${spotlightMode})`,
-      peopleRows: spotlightData.filteredPeopleRows.map((row) => ({
-        personName: row.personName,
-        companyName: row.companyName,
-        mobile: row.mobile,
-        eventName: row.eventName,
-        roleLabel: row.roleLabel,
-        statusLabel: row.statusLabel,
-        notes: row.notes,
-      })),
-      sevaRows: spotlightData.cmts.map((cm) => ({
-        eventName: cm.eventName || eventMap.get(cm.eventId || '')?.name || '-',
-        companyOrContact: cm.companyName || cm.contactName || '-',
-        title: cm.title,
-        sankalp: Number(cm.committedAmount || 0),
-        deposit: Number(cm.receivedAmount || 0),
-        pending: Number(cm.balanceAmount || 0),
-        mode: modeText(cm.lastPaymentMode),
-        receiverName: cm.receiverName || '-',
-      })),
-    };
-  };
-
-  const handleExportSpotlightPdf = () => {
-    const payload = buildSpotlightPdfPayload();
-    if (!payload) return;
-    const slugEvent = selectedEventObj ? selectedEventObj.name : 'all_events';
-    const slugComp = selectedCompanyObj ? selectedCompanyObj.name : 'all_companies';
-    exportSpotlightAnalyticsPdf({
-      ...payload,
-      filenameSlug: `connectsphere_analytics_${slugEvent}_${slugComp}`,
+      sections: [
+        {
+          id: 'company_analytics',
+          title: 'Company-Wise Analytics',
+          sheetName: 'Company Analytics',
+          columns: companyAnalyticsColumns,
+          rows: filteredCompanyAnalytics,
+        },
+      ],
     });
-    notify(t('pdfExportedSuccess'), 'info');
   };
 
-  const handleExportEventAnalyticsPdf = () => {
-    exportEventAnalyticsPdf({
-      scopeLabel: buildScopeLabel(),
-      rows: toPdfEventRows(),
+  const openEventWiseExport = (format: ExportPrintFormat) => {
+    setExportReq({
+      storageKey: 'reports_event_wise_log',
+      title: 'Event-Wise Detailed Log (Seva, Yajman & Invitees)',
+      subtitle: `${buildScopeLabel()} | Role Filter: ${roleFilter}`,
+      filename: `event_wise_${roleFilter}_${yearFilter}`,
+      initialFormat: format,
+      sections: [
+        {
+          id: 'event_wise_log',
+          title: 'Event-Wise Detailed Log',
+          sheetName: 'Event Detailed Log',
+          columns: eventWiseLogColumns,
+          rows: eventWiseRows,
+        },
+      ],
     });
-    notify(t('pdfExportedSuccess'), 'info');
   };
 
-  const handleExportCompanyAnalyticsPdf = () => {
-    exportCompanyAnalyticsPdf({
-      scopeLabel: buildScopeLabel(),
-      rows: toPdfCompanyRows(),
-      withEventsCount: companyAnalyticsTotals.withEvents,
-    });
-    notify(t('pdfExportedSuccess'), 'info');
-  };
+  const openFullExport = (format: ExportPrintFormat) => {
+    const summaryRows: SummaryMetricRow[] = [
+      { section: 'Directory', metric: 'Companies', value: companies.length },
+      { section: 'Directory', metric: 'Contacts', value: contacts.length },
+      { section: 'Operations', metric: 'Events', value: events.length },
+      { section: 'Operations', metric: 'Dynamic Lists', value: lists.length },
+      { section: 'Archive', metric: 'Imported Workbooks', value: batches.length },
+      { section: 'Archive', metric: 'Archived Rows', value: archiveRowsTotal },
+      { section: 'Finance', metric: 'Total Committed (INR)', value: financeSummary.committed },
+      { section: 'Finance', metric: 'Total Received (INR)', value: financeSummary.received },
+      { section: 'Finance', metric: 'Pending Balance (INR)', value: financeSummary.balance },
+      { section: 'Finance', metric: 'Collection Rate (%)', value: `${financeSummary.rate}%` },
+    ];
+    const summaryCols: ExportColumnDef<SummaryMetricRow>[] = [
+      { key: 'section', label: 'Section', value: (r) => r.section },
+      { key: 'metric', label: 'Metric', value: (r) => r.metric },
+      {
+        key: 'value',
+        label: 'Value',
+        rightAlign: true,
+        value: (r) => r.value,
+        pdfValue: (r) =>
+          typeof r.value === 'number' && String(r.metric).includes('INR') ? pdfINR(r.value) : r.value,
+      },
+    ];
 
-  const handleExportEventWisePdf = () => {
-    exportEventWiseDetailedLogPdf({
-      scopeLabel: `${buildScopeLabel()} | Role Filter: ${roleFilter}`,
-      rows: eventWiseRows.map((r) => ({
-        eventName: r.eventName,
-        year: r.year,
-        categoryLabel: r.categoryLabel,
-        nameOrCompany: r.nameOrCompany,
-        mobile: r.mobile,
-        sankalp: r.sankalp,
-        deposit: r.deposit,
-        pending: r.pending,
-        mode: r.mode,
-        receiverName: r.receiverName,
-        status: r.status,
-      })),
-    });
-    notify(t('pdfExportedSuccess'), 'info');
-  };
+    const sections: ExportSectionRequest[] = [
+      ...getSpotlightSections(),
+      {
+        id: 'summary',
+        title: 'Executive Summary',
+        sheetName: 'Summary',
+        columns: summaryCols,
+        rows: summaryRows,
+      },
+      {
+        id: 'event_analytics',
+        title: 'Event-Wise Analytics',
+        sheetName: 'Event Analytics',
+        columns: eventAnalyticsColumns,
+        rows: eventAnalytics,
+      },
+      {
+        id: 'company_analytics',
+        title: 'Company-Wise Analytics',
+        sheetName: 'Company Analytics',
+        columns: companyAnalyticsColumns,
+        rows: filteredCompanyAnalytics,
+      },
+    ];
 
-  const handleExportFullPdf = () => {
-    const spotlight = buildSpotlightPdfPayload();
-    exportFullAnalyticsPdf({
-      scopeLabel: buildScopeLabel(),
+    setExportReq({
+      storageKey: 'reports_full',
+      title: 'ConnectSphere Full Analytics Report',
+      subtitle: buildScopeLabel(),
+      filename: `connectsphere_full_analytics_${yearFilter}`,
+      initialFormat: format,
       executiveKpis: [
         {
           label: 'Directory Scale',
@@ -1109,254 +1209,8 @@ export function ReportsView({
           tone: 'amber',
         },
       ],
-      spotlight,
-      eventRows: toPdfEventRows(),
-      companyRows: toPdfCompanyRows(),
+      sections,
     });
-    notify(t('pdfExportedSuccess'), 'info');
-  };
-
-  const handleExportSpotlightExcel = () => {
-    if (!spotlightData) return;
-    const slugEvent = selectedEventObj ? selectedEventObj.name.replace(/\s+/g, '_') : 'all_events';
-    const slugComp = selectedCompanyObj ? selectedCompanyObj.name.replace(/\s+/g, '_') : 'all_companies';
-    exportWorkbookToExcel(`analytics_${slugEvent}_${slugComp}`, [
-      {
-        name: 'Participants & Invitees',
-        headers: ['Full Name', 'Company Name', 'Mobile', 'Event Name', 'Role / Seva', 'Status / Attendance', 'Notes'],
-        rows: spotlightData.filteredPeopleRows.map((row) => [
-          row.personName,
-          row.companyName,
-          row.mobile,
-          row.eventName,
-          row.roleLabel,
-          row.statusLabel,
-          row.notes,
-        ]),
-      },
-      {
-        name: 'Seva History',
-        headers: ['Event', 'Company / Contact', 'Seva Purpose', 'Sankalp (INR)', 'Deposit (INR)', 'Pending (INR)', 'Mode', 'Receiver Name', 'Status'],
-        rows: spotlightData.cmts.map((cm) => [
-          cm.eventName || eventMap.get(cm.eventId || '')?.name || '',
-          cm.companyName || cm.contactName || '',
-          cm.title,
-          Number(cm.committedAmount || 0),
-          Number(cm.receivedAmount || 0),
-          Number(cm.balanceAmount || 0),
-          modeText(cm.lastPaymentMode),
-          cm.receiverName || '',
-          cm.status,
-        ]),
-      },
-    ]);
-    notify(t('excelExportedSuccess'), 'info');
-  };
-
-  const handleExportEventAnalyticsExcel = () => {
-    exportToExcel(
-      `event_wise_analytics_${yearFilter}`,
-      'Event Analytics',
-      [
-        'Event',
-        'Year',
-        'Start Date',
-        'Location',
-        'Status',
-        'Who Participated (Names)',
-        'Participated Count',
-        'Invited Names',
-        'Total Invited',
-        'Invitees',
-        'Yajmans',
-        'Attended',
-        'Attendance %',
-        'Companies',
-        'Seva Count',
-        'Sankalp (INR)',
-        'Deposit (INR)',
-        'Pending (INR)',
-        'Collection %',
-      ],
-      eventAnalytics.map((r) => [
-        r.event.name,
-        r.year,
-        r.event.startDate,
-        r.event.location,
-        r.event.status,
-        r.participatedNames.join('; '),
-        r.participatedNames.length,
-        r.invitedNames.join('; '),
-        r.totalRegs,
-        r.invitees,
-        r.yajmans,
-        r.attended,
-        `${r.attendancePct}%`,
-        r.companiesCount,
-        r.sevaCount,
-        r.sankalp,
-        r.deposit,
-        r.pending,
-        `${r.rate}%`,
-      ])
-    );
-    notify(t('excelExportedSuccess'), 'info');
-  };
-
-  const handleExportCompanyAnalyticsExcel = () => {
-    exportToExcel(
-      `company_wise_analytics_${yearFilter}`,
-      'Company Analytics',
-      [
-        'Company',
-        'Category',
-        'City',
-        'Primary Owner',
-        'Owners Count',
-        'References Count',
-        'Events Invited Count',
-        'Events List',
-        'Participated Names',
-        'Invited Names',
-        'Event Attendance (Attended / Invited)',
-        'Seva Count',
-        'Total Sankalp (INR)',
-        'Total Deposit (INR)',
-        'Pending Balance (INR)',
-        'Collection %',
-      ],
-      filteredCompanyAnalytics.map((r) => [
-        r.company.name,
-        r.company.category,
-        r.company.city,
-        r.primaryOwner,
-        r.ownersCount,
-        r.refsCount,
-        r.eventsInvitedCount,
-        r.eventNames.join('; '),
-        r.participatedNames.join('; '),
-        r.invitedNames.join('; '),
-        `${r.attendedCount}/${r.registrationsCount}`,
-        r.sevaCount,
-        r.sankalp,
-        r.deposit,
-        r.pending,
-        `${r.rate}%`,
-      ])
-    );
-    notify(t('excelExportedSuccess'), 'info');
-  };
-
-  const handleExportEventWiseExcel = () => {
-    exportToExcel(
-      `event_wise_${roleFilter}_${yearFilter}`,
-      'Event Detailed Log',
-      ['Event', 'Year', 'Category / Role', 'Invited / Donor Name & Company', 'Mobile', 'Sankalp (INR)', 'Deposit (INR)', 'Pending (INR)', 'Mode', 'Receiver Name', 'Status'],
-      eventWiseRows.map((row) => [
-        row.eventName,
-        row.year,
-        row.categoryLabel,
-        row.nameOrCompany,
-        row.mobile,
-        row.sankalp ?? '',
-        row.deposit ?? '',
-        row.pending ?? '',
-        row.mode === '—' ? '' : row.mode,
-        row.receiverName,
-        row.status,
-      ])
-    );
-    notify(t('excelExportedSuccess'), 'info');
-  };
-
-  const handleExportFullExcel = () => {
-    exportWorkbookToExcel(`connectsphere_full_analytics_${yearFilter}`, [
-      {
-        name: 'Summary',
-        headers: ['Section', 'Metric', 'Value'],
-        rows: [
-          ['Directory', 'Companies', companies.length],
-          ['Directory', 'Contacts', contacts.length],
-          ['Operations', 'Events', events.length],
-          ['Operations', 'Dynamic Lists', lists.length],
-          ['Archive', 'Imported Workbooks', batches.length],
-          ['Archive', 'Archived Rows', archiveRowsTotal],
-          ['Finance', 'Total Committed (INR)', financeSummary.committed],
-          ['Finance', 'Total Received (INR)', financeSummary.received],
-          ['Finance', 'Pending Balance (INR)', financeSummary.balance],
-          ['Finance', 'Collection Rate (%)', financeSummary.rate],
-        ],
-      },
-      {
-        name: 'Event Analytics',
-        headers: [
-          'Event',
-          'Year',
-          'Location',
-          'Who Participated',
-          'Invited Names',
-          'Total Invited',
-          'Yajmans',
-          'Attended',
-          'Companies',
-          'Seva Count',
-          'Sankalp (INR)',
-          'Deposit (INR)',
-          'Pending (INR)',
-          'Collection %',
-        ],
-        rows: eventAnalytics.map((r) => [
-          r.event.name,
-          r.year,
-          r.event.location,
-          r.participatedNames.join('; '),
-          r.invitedNames.join('; '),
-          r.totalRegs,
-          r.yajmans,
-          r.attended,
-          r.companiesCount,
-          r.sevaCount,
-          r.sankalp,
-          r.deposit,
-          r.pending,
-          `${r.rate}%`,
-        ]),
-      },
-      {
-        name: 'Company Analytics',
-        headers: [
-          'Company',
-          'Category',
-          'City',
-          'Primary Owner',
-          'Events Invited',
-          'Events List',
-          'Participated Names',
-          'Invited Names',
-          'Seva Count',
-          'Sankalp (INR)',
-          'Deposit (INR)',
-          'Pending (INR)',
-          'Collection %',
-        ],
-        rows: filteredCompanyAnalytics.map((r) => [
-          r.company.name,
-          r.company.category,
-          r.company.city,
-          r.primaryOwner,
-          r.eventsInvitedCount,
-          r.eventNames.join('; '),
-          r.participatedNames.join('; '),
-          r.invitedNames.join('; '),
-          r.sevaCount,
-          r.sankalp,
-          r.deposit,
-          r.pending,
-          `${r.rate}%`,
-        ]),
-      },
-    ]);
-    notify(t('excelExportedSuccess'), 'info');
   };
 
   if (loading) {
@@ -1374,25 +1228,20 @@ export function ReportsView({
         title={t('reportsTitle')}
         subtitle={t('reportsSubtitle')}
         actions={
-          <>
-            <ExportGroup
-              label={t('exportLabel')}
-              onCsv={handleExportSummary}
-              onExcel={handleExportFullExcel}
-              onPdf={handleExportFullPdf}
-            />
-            <Button variant="primary" size="sm" onClick={() => window.print()}>
-              <Printer className="h-3.5 w-3.5" />
-              {t('print')}
-            </Button>
-          </>
+          <ExportGroup
+            label={t('exportLabel')}
+            onCsv={() => openFullExport('csv')}
+            onExcel={() => openFullExport('excel')}
+            onPdf={() => openFullExport('pdf')}
+            onPrint={() => openFullExport('print')}
+          />
         }
       />
 
       {/* Analytics View Switcher + Particular Event & Company Selector */}
       <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3 no-print">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs overflow-x-auto">
+          <div className="inline-flex items-center max-w-full rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs overflow-x-auto">
             {(
               [
                 { id: 'all', label: t('analyticsAll') },
@@ -1404,7 +1253,7 @@ export function ReportsView({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 rounded font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                className={`px-3 py-1.5 rounded font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                   activeTab === tab.id ? 'bg-indigo-700 text-white' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1498,7 +1347,11 @@ export function ReportsView({
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
                 {selectedEventObj &&
-                  [eventYearOf(selectedEventObj), formatDate(selectedEventObj.startDate), selectedEventObj.location]
+                  [
+                    eventYearOf(selectedEventObj),
+                    selectedEventObj.startDate ? formatDate(selectedEventObj.startDate) : '',
+                    selectedEventObj.location,
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 {selectedEventObj && selectedCompanyObj ? ' — ' : ''}
@@ -1531,50 +1384,51 @@ export function ReportsView({
               )}
               <ExportGroup
                 label={t('exportLabel')}
-                onCsv={handleExportSpotlight}
-                onExcel={handleExportSpotlightExcel}
-                onPdf={handleExportSpotlightPdf}
+                onCsv={() => openSpotlightExport('csv')}
+                onExcel={() => openSpotlightExport('excel')}
+                onPdf={() => openSpotlightExport('pdf')}
+                onPrint={() => openSpotlightExport('print')}
               />
             </div>
           </div>
 
           {/* Focused KPIs */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 border-b border-slate-200 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-            <div className="p-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-px border-b border-slate-200 bg-slate-200">
+            <div className="bg-white p-3.5 sm:p-4 min-w-0">
               <div className="text-xs text-slate-500">{t('participants')}</div>
-              <div className="mt-1 text-lg font-semibold font-mono font-tabular text-indigo-700">
+              <div className="mt-1 text-base sm:text-lg font-semibold font-mono font-tabular text-indigo-700">
                 {formatNumberIN(spotlightData.participatedTotal)}
                 <span className="ml-1.5 text-xs font-normal text-slate-500">
                   / {formatNumberIN(spotlightData.peopleRows.length)}
                 </span>
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-500">
+              <div className="mt-0.5 text-[11px] text-slate-500 break-words">
                 {t('statusAttended')}: {spotlightData.attended} · {t('roleFilterSeva')}: {spotlightData.cmts.length} · {t('filterInvited')}: {spotlightData.confirmed + spotlightData.registered}
               </div>
             </div>
-            <div className="p-4">
+            <div className="bg-white p-3.5 sm:p-4 min-w-0">
               <div className="text-xs text-slate-500">
                 {selectedCompanyObj ? t('eventsInvited') : t('companiesParticipated')}
               </div>
-              <div className="mt-1 text-lg font-semibold font-mono font-tabular text-slate-900">
+              <div className="mt-1 text-base sm:text-lg font-semibold font-mono font-tabular text-slate-900">
                 {formatNumberIN(selectedCompanyObj ? spotlightData.uniqueEventsCount : spotlightData.uniqueCompaniesCount)}
               </div>
               <div className="mt-0.5 text-[11px] text-slate-500">
                 {t('sevaRecordsCount')}: {spotlightData.cmts.length}
               </div>
             </div>
-            <div className="p-4">
+            <div className="bg-white p-3.5 sm:p-4 min-w-0">
               <div className="text-xs text-slate-500">{t('committedAmount')}</div>
-              <div className="mt-1 text-lg font-semibold font-mono font-tabular text-slate-900">
+              <div className="mt-1 text-base sm:text-lg font-semibold font-mono font-tabular text-slate-900 break-words">
                 {formatINR(spotlightData.sankalp)}
               </div>
-              <div className="mt-0.5 text-[11px] text-emerald-700 font-medium">
+              <div className="mt-0.5 text-[11px] text-emerald-700 font-medium break-words">
                 {t('receivedAmount')}: {formatINR(spotlightData.deposit)}
               </div>
             </div>
-            <div className="p-4">
+            <div className="bg-white p-3.5 sm:p-4 min-w-0">
               <div className="text-xs text-slate-500">{t('balanceAmount')}</div>
-              <div className="mt-1 text-lg font-semibold font-mono font-tabular text-amber-700">
+              <div className="mt-1 text-base sm:text-lg font-semibold font-mono font-tabular text-amber-700 break-words">
                 {formatINR(spotlightData.pending)}
               </div>
               <div className="mt-0.5 text-[11px] text-indigo-700 font-medium">
@@ -1584,13 +1438,13 @@ export function ReportsView({
           </div>
 
           {/* Exact Participants & Invited Names Table */}
-          <div className="p-4 space-y-4">
+          <div className="p-3 sm:p-4 space-y-4">
             <div className="space-y-2.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold text-slate-900">
                   {t('invitedPeopleList')} ({spotlightData.filteredPeopleRows.length})
                 </h3>
-                <div className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs overflow-x-auto no-print">
+                <div className="inline-flex items-center max-w-full rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs overflow-x-auto no-print">
                   {(
                     [
                       { id: 'all', label: `${t('all')} (${spotlightData.peopleRows.length})` },
@@ -1703,28 +1557,28 @@ export function ReportsView({
       )}
 
       {/* Executive Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 border border-slate-200 bg-white rounded-lg divide-y lg:divide-y-0 lg:divide-x divide-slate-200 print-break-inside-avoid">
-        <div className="p-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px border border-slate-200 bg-slate-200 rounded-lg overflow-hidden print-break-inside-avoid">
+        <div className="bg-white p-3.5 sm:p-4 min-w-0">
           <div className="text-xs text-slate-500">{t('kpiCommitted')}</div>
-          <div className="mt-1 text-lg font-semibold font-mono font-tabular text-slate-900">
+          <div className="mt-1 text-base sm:text-lg font-semibold font-mono font-tabular text-slate-900 break-words">
             {formatINR(financeSummary.committed)}
           </div>
         </div>
-        <div className="p-4">
+        <div className="bg-white p-3.5 sm:p-4 min-w-0">
           <div className="text-xs text-slate-500">{t('kpiReceived')}</div>
-          <div className="mt-1 text-lg font-semibold font-mono font-tabular text-emerald-700">
+          <div className="mt-1 text-base sm:text-lg font-semibold font-mono font-tabular text-emerald-700 break-words">
             {formatINR(financeSummary.received)}
           </div>
         </div>
-        <div className="p-4">
+        <div className="bg-white p-3.5 sm:p-4 min-w-0">
           <div className="text-xs text-slate-500">{t('kpiPending')}</div>
-          <div className="mt-1 text-lg font-semibold font-mono font-tabular text-amber-700">
+          <div className="mt-1 text-base sm:text-lg font-semibold font-mono font-tabular text-amber-700 break-words">
             {formatINR(financeSummary.balance)}
           </div>
         </div>
-        <div className="p-4">
+        <div className="bg-white p-3.5 sm:p-4 min-w-0">
           <div className="text-xs text-slate-500">{t('collectionRate')}</div>
-          <div className="mt-1 text-lg font-semibold font-mono font-tabular text-indigo-700">
+          <div className="mt-1 text-base sm:text-lg font-semibold font-mono font-tabular text-indigo-700">
             {financeSummary.rate}%
           </div>
         </div>
@@ -1733,15 +1587,15 @@ export function ReportsView({
       {/* Overview Charts & Directory Tables */}
       {activeTab === 'all' && !hasSpotlightFilter && (
         <>
-          <div className="grid lg:grid-cols-2 gap-6">
-            <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3 print-break-inside-avoid">
+          <div className="grid lg:grid-cols-2 gap-4 sm:gap-6">
+            <div className="rounded-lg border border-slate-200 bg-white p-3.5 sm:p-5 space-y-3 min-w-0 print-break-inside-avoid">
               <h2 className="text-sm font-semibold text-slate-900">{t('financeByStatus')}</h2>
               {commitments.length === 0 ? (
                 <div className="h-56 flex items-center justify-center text-xs text-slate-400">
                   {t('noDataYet')}
                 </div>
               ) : (
-                <div className="h-60 w-full">
+                <div className="h-56 sm:h-60 w-full min-w-0">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={financeSummary.byStatus} margin={{ top: 8, right: 12, left: 0, bottom: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
@@ -1869,9 +1723,10 @@ export function ReportsView({
               </div>
               <ExportGroup
                 label={t('exportLabel')}
-                onCsv={handleExportEventAnalytics}
-                onExcel={handleExportEventAnalyticsExcel}
-                onPdf={handleExportEventAnalyticsPdf}
+                onCsv={() => openEventAnalyticsExport('csv')}
+                onExcel={() => openEventAnalyticsExport('excel')}
+                onPdf={() => openEventAnalyticsExport('pdf')}
+                onPrint={() => openEventAnalyticsExport('print')}
                 disabled={eventAnalytics.length === 0}
               />
             </div>
@@ -2023,9 +1878,10 @@ export function ReportsView({
               </div>
               <ExportGroup
                 label={t('exportLabel')}
-                onCsv={handleExportCompanyAnalytics}
-                onExcel={handleExportCompanyAnalyticsExcel}
-                onPdf={handleExportCompanyAnalyticsPdf}
+                onCsv={() => openCompanyAnalyticsExport('csv')}
+                onExcel={() => openCompanyAnalyticsExport('excel')}
+                onPdf={() => openCompanyAnalyticsExport('pdf')}
+                onPrint={() => openCompanyAnalyticsExport('print')}
                 disabled={filteredCompanyAnalytics.length === 0}
               />
             </div>
@@ -2065,31 +1921,31 @@ export function ReportsView({
             </div>
 
             {/* Filtered Company KPI Strip */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 border-b border-slate-200 bg-slate-50/40 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-              <div className="p-3.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-px border-b border-slate-200 bg-slate-200">
+              <div className="bg-slate-50/70 p-3 sm:p-3.5 min-w-0">
                 <div className="text-[11px] text-slate-500">{t('kpiCompanies')}</div>
-                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-slate-900">
+                <div className="mt-0.5 text-sm sm:text-base font-semibold font-mono font-tabular text-slate-900">
                   {formatNumberIN(filteredCompanyAnalytics.length)}
                   <span className="ml-1.5 text-[11px] font-normal text-indigo-700">
                     ({companyAnalyticsTotals.withEvents} in events)
                   </span>
                 </div>
               </div>
-              <div className="p-3.5">
+              <div className="bg-slate-50/70 p-3 sm:p-3.5 min-w-0">
                 <div className="text-[11px] text-slate-500">{t('committedAmount')}</div>
-                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-slate-900">
+                <div className="mt-0.5 text-sm sm:text-base font-semibold font-mono font-tabular text-slate-900 break-words">
                   {formatINR(companyAnalyticsTotals.sankalp)}
                 </div>
               </div>
-              <div className="p-3.5">
+              <div className="bg-slate-50/70 p-3 sm:p-3.5 min-w-0">
                 <div className="text-[11px] text-slate-500">{t('receivedAmount')}</div>
-                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-emerald-700">
+                <div className="mt-0.5 text-sm sm:text-base font-semibold font-mono font-tabular text-emerald-700 break-words">
                   {formatINR(companyAnalyticsTotals.deposit)}
                 </div>
               </div>
-              <div className="p-3.5">
+              <div className="bg-slate-50/70 p-3 sm:p-3.5 min-w-0">
                 <div className="text-[11px] text-slate-500">{t('balanceAmount')}</div>
-                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-amber-700">
+                <div className="mt-0.5 text-sm sm:text-base font-semibold font-mono font-tabular text-amber-700 break-words">
                   {formatINR(companyAnalyticsTotals.pending)}
                 </div>
               </div>
@@ -2244,15 +2100,16 @@ export function ReportsView({
             <ExportGroup
               label={t('exportLabel')}
               count={eventWiseRows.length}
-              onCsv={handleExportEventWise}
-              onExcel={handleExportEventWiseExcel}
-              onPdf={handleExportEventWisePdf}
+              onCsv={() => openEventWiseExport('csv')}
+              onExcel={() => openEventWiseExport('excel')}
+              onPdf={() => openEventWiseExport('pdf')}
+              onPrint={() => openEventWiseExport('print')}
               disabled={eventWiseRows.length === 0}
             />
           </div>
 
-          <div className="p-4 border-b border-slate-100 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center no-print">
-            <div className="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5 text-xs lg:ml-auto overflow-x-auto">
+          <div className="p-3 sm:p-4 border-b border-slate-100 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center no-print">
+            <div className="inline-flex items-center max-w-full rounded-md border border-slate-200 bg-white p-0.5 text-xs lg:ml-auto overflow-x-auto">
               {(
                 [
                   { id: 'all', label: t('all') },
@@ -2331,6 +2188,8 @@ export function ReportsView({
           )}
         </div>
       )}
+
+      <ColumnExportModal request={exportReq} onClose={() => setExportReq(null)} />
     </div>
   );
 }

@@ -12,8 +12,8 @@ import {
   recordPayment,
   saveCommitment,
 } from '../../lib/firestoreService';
-import { exportToCSV, exportToExcel, formatDate, formatINR, getCompanyReferences, todayISO } from '../../lib/format';
-import { exportGenericTablePdf, pdfINR } from '../../lib/pdfExport';
+import { formatDate, formatINR, getCompanyReferences, todayISO } from '../../lib/format';
+import { pdfINR } from '../../lib/pdfExport';
 import type {
   Commitment,
   CommitmentStatus,
@@ -23,6 +23,12 @@ import type {
   PaymentMode,
   PaymentRecord,
 } from '../../types/models';
+import {
+  ColumnExportModal,
+  type ColumnExportRequest,
+  type ExportColumnDef,
+  type ExportPrintFormat,
+} from '../ui/ColumnExportModal';
 import {
   Button,
   EmptyState,
@@ -86,6 +92,7 @@ export function FinanceView({ focusId }: { focusId?: string }) {
   const [payLoading, setPayLoading] = useState(false);
   const [payForm, setPayForm] = useState(EMPTY_PAY);
   const [receiptTarget, setReceiptTarget] = useState<{ commitment: Commitment; payment: PaymentRecord } | null>(null);
+  const [exportReq, setExportReq] = useState<ColumnExportRequest | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -333,6 +340,67 @@ export function FinanceView({ focusId }: { focusId?: string }) {
     });
   };
 
+  const financeExportColumns: ExportColumnDef<Commitment>[] = [
+    { key: 'title', label: 'Seva Purpose', value: (cm) => cm.title },
+    { key: 'category', label: 'Category', defaultSelected: false, value: (cm) => cm.category || '' },
+    { key: 'company', label: 'Company', value: (cm) => cm.companyName || '' },
+    { key: 'contact', label: 'Contact', value: (cm) => cm.contactName || '' },
+    { key: 'event', label: 'Event', value: (cm) => cm.eventName || '' },
+    {
+      key: 'sankalp',
+      label: 'Sankalp (INR)',
+      rightAlign: true,
+      value: (cm) => cm.committedAmount,
+      pdfValue: (cm) => pdfINR(cm.committedAmount),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + Number(r.committedAmount || 0), 0)),
+    },
+    {
+      key: 'deposit',
+      label: 'Deposit (INR)',
+      rightAlign: true,
+      value: (cm) => cm.receivedAmount,
+      pdfValue: (cm) => pdfINR(cm.receivedAmount),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + Number(r.receivedAmount || 0), 0)),
+    },
+    {
+      key: 'pending',
+      label: 'Pending (INR)',
+      rightAlign: true,
+      value: (cm) => cm.balanceAmount,
+      pdfValue: (cm) => pdfINR(cm.balanceAmount),
+      footTotal: (rows) => pdfINR(rows.reduce((s, r) => s + Number(r.balanceAmount || 0), 0)),
+    },
+    { key: 'mode', label: 'Mode', value: (cm) => modeText(cm.lastPaymentMode) },
+    { key: 'receiver', label: 'Receiver Name', value: (cm) => cm.receiverName || '' },
+    { key: 'status', label: 'Status', value: (cm) => cm.status },
+    { key: 'dueDate', label: 'Due Date', defaultSelected: false, value: (cm) => cm.dueDate || '' },
+    { key: 'paymentCount', label: 'Payments', rightAlign: true, defaultSelected: false, value: (cm) => cm.paymentCount },
+  ];
+
+  const openFinanceExport = (format: ExportPrintFormat) => {
+    setExportReq({
+      storageKey: 'finance_seva',
+      title: 'Seva & Financial Commitments',
+      subtitle: `Total Records: ${filtered.length}`,
+      filename: 'connectsphere_seva',
+      initialFormat: format,
+      executiveKpis: [
+        { label: 'Total Sankalp', value: pdfINR(totals.committed), tone: 'indigo' },
+        { label: 'Total Deposit', value: pdfINR(totals.received), tone: 'emerald' },
+        { label: 'Pending Balance', value: pdfINR(totals.balance), tone: 'amber' },
+      ],
+      sections: [
+        {
+          id: 'seva',
+          title: 'Seva & Commitments',
+          sheetName: 'Seva & Finance',
+          columns: financeExportColumns,
+          rows: filtered,
+        },
+      ],
+    });
+  };
+
   return (
     <div className="space-y-5">
       <SectionHeader
@@ -342,77 +410,12 @@ export function FinanceView({ focusId }: { focusId?: string }) {
           <>
             <ExportGroup
               label={t('exportLabel')}
-              onCsv={() => {
-                exportToCSV(
-                  'connectsphere_seva',
-                  ['Title', 'Category', 'Company', 'Contact', 'Event', 'Sankalp (INR)', 'Deposit (INR)', 'Pending (INR)', 'Mode', 'Receiver Name', 'Status', 'Due Date', 'Payments'],
-                  filtered.map((cm) => [
-                    cm.title,
-                    cm.category || '',
-                    cm.companyName || '',
-                    cm.contactName || '',
-                    cm.eventName || '',
-                    cm.committedAmount,
-                    cm.receivedAmount,
-                    cm.balanceAmount,
-                    modeText(cm.lastPaymentMode),
-                    cm.receiverName || '',
-                    cm.status,
-                    cm.dueDate || '',
-                    cm.paymentCount,
-                  ])
-                );
-                notify(t('exportedSuccess'), 'info');
-              }}
-              onExcel={() => {
-                exportToExcel(
-                  'connectsphere_seva',
-                  'Seva & Finance',
-                  ['Title', 'Category', 'Company', 'Contact', 'Event', 'Sankalp (INR)', 'Deposit (INR)', 'Pending (INR)', 'Mode', 'Receiver Name', 'Status', 'Due Date', 'Payments'],
-                  filtered.map((cm) => [
-                    cm.title,
-                    cm.category || '',
-                    cm.companyName || '',
-                    cm.contactName || '',
-                    cm.eventName || '',
-                    cm.committedAmount,
-                    cm.receivedAmount,
-                    cm.balanceAmount,
-                    modeText(cm.lastPaymentMode),
-                    cm.receiverName || '',
-                    cm.status,
-                    cm.dueDate || '',
-                    cm.paymentCount,
-                  ])
-                );
-                notify(t('excelExportedSuccess'), 'info');
-              }}
-              onPdf={() => {
-                exportGenericTablePdf({
-                  title: 'Seva & Financial Commitments',
-                  subtitle: `Total Records: ${filtered.length}`,
-                  headers: ['Event', 'Company / Contact', 'Seva Purpose', 'Sankalp', 'Deposit', 'Pending', 'Mode', 'Receiver', 'Status'],
-                  rows: filtered.map((cm) => [
-                    cm.eventName || '',
-                    [cm.companyName, cm.contactName].filter(Boolean).join(' | '),
-                    cm.title,
-                    pdfINR(cm.committedAmount),
-                    pdfINR(cm.receivedAmount),
-                    pdfINR(cm.balanceAmount),
-                    modeText(cm.lastPaymentMode),
-                    cm.receiverName || '',
-                    cm.status,
-                  ]),
-                  filename: 'connectsphere_seva',
-                });
-                notify(t('pdfExportedSuccess'), 'info');
-              }}
+              onCsv={() => openFinanceExport('csv')}
+              onExcel={() => openFinanceExport('excel')}
+              onPdf={() => openFinanceExport('pdf')}
+              onPrint={() => openFinanceExport('print')}
               disabled={filtered.length === 0}
             />
-            <Button variant="secondary" size="sm" onClick={() => window.print()}>
-              <Printer className="h-3.5 w-3.5" />
-              {t('print')}
-            </Button>
             {canManageDirectoryAndFinance && (
               <Button variant="primary" size="sm" onClick={openCreateModal}>
                 <Plus className="h-3.5 w-3.5" />
@@ -456,13 +459,13 @@ export function FinanceView({ focusId }: { focusId?: string }) {
             className="pl-9"
           />
         </div>
-        <div className="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5 text-xs">
+        <div className="inline-flex items-center max-w-full overflow-x-auto rounded-md border border-slate-200 bg-white p-0.5 text-xs">
           {(['all', 'pending', 'partial', 'completed'] as const).map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`px-2.5 py-1.5 rounded font-medium cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 py-1.5 rounded font-medium cursor-pointer whitespace-nowrap shrink-0 ${
                 statusFilter === st ? 'bg-indigo-700 text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -912,7 +915,7 @@ export function FinanceView({ focusId }: { focusId?: string }) {
       >
         {selected && (
           <div className="space-y-5">
-            <div className="grid grid-cols-3 gap-4 rounded-md border border-slate-200 bg-slate-50 p-3.5 text-center">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 rounded-md border border-slate-200 bg-slate-50 p-3 sm:p-3.5 text-left sm:text-center">
               <div>
                 <div className="text-[11px] text-slate-500">{t('committedAmount')}</div>
                 <div className="mt-0.5 text-sm font-semibold font-mono font-tabular text-slate-900">
@@ -1074,17 +1077,17 @@ export function FinanceView({ focusId }: { focusId?: string }) {
           }
         >
           <div className="space-y-4 text-sm border border-slate-200 rounded-md p-5 bg-white">
-            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 border-b border-slate-200 pb-3">
               <div>
                 <div className="text-base font-semibold text-slate-900">ConnectSphere</div>
                 <div className="text-xs text-slate-500">{t('receipt')}</div>
               </div>
-              <div className="text-right text-xs font-mono text-slate-500">
+              <div className="sm:text-right text-xs font-mono text-slate-500 break-all">
                 <div>{formatDate(receiptTarget.payment.paymentDate)}</div>
                 <div>{receiptTarget.payment.id}</div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <span className="text-slate-500 block">{t('commitmentTitle')}</span>
                 <span className="font-medium text-slate-900">{receiptTarget.commitment.title}</span>
@@ -1103,9 +1106,9 @@ export function FinanceView({ focusId }: { focusId?: string }) {
               </div>
               <div>
                 <span className="text-slate-500 block">{t('referenceNo')}</span>
-                <span className="font-mono text-slate-900">{receiptTarget.payment.referenceNo || '—'}</span>
+                <span className="font-mono text-slate-900 break-all">{receiptTarget.payment.referenceNo || '—'}</span>
               </div>
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <span className="text-slate-500 block">{t('receiverName')}</span>
                 <span className="font-medium text-slate-900">
                   {receiptTarget.payment.receiverName || receiptTarget.commitment.receiverName || '—'}
@@ -1127,6 +1130,7 @@ export function FinanceView({ focusId }: { focusId?: string }) {
           </div>
         </Modal>
       )}
+      <ColumnExportModal request={exportReq} onClose={() => setExportReq(null)} />
     </div>
   );
 }

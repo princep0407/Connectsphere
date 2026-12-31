@@ -20,12 +20,18 @@ import {
   saveCompany,
   saveContact,
 } from '../../lib/firestoreService';
-import { exportToCSV, formatDateTime, formatNumberIN } from '../../lib/format';
+import { formatDateTime, formatNumberIN } from '../../lib/format';
 import type { CompanyOwner, CompanyReference, LegacyBatch, LegacyRow } from '../../types/models';
 import { FIELD_LIMITS } from '../../types/models';
 import {
+  ColumnExportModal,
+  type ColumnExportRequest,
+  type ExportPrintFormat,
+} from '../ui/ColumnExportModal';
+import {
   Button,
   EmptyState,
+  ExportGroup,
   Field,
   Modal,
   SectionHeader,
@@ -178,6 +184,7 @@ export function LegacyArchiveView() {
   const [target, setTarget] = useState<ImportTarget>('companies');
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [exportReq, setExportReq] = useState<ColumnExportRequest | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadBatches = useCallback(async () => {
@@ -469,6 +476,35 @@ export function LegacyArchiveView() {
     });
   };
 
+  const openArchiveExport = (format: ExportPrintFormat) => {
+    if (!activeBatch) return;
+    setExportReq({
+      storageKey: `archive_${activeBatch.id}`,
+      title: activeBatch.workbookName,
+      subtitle: `${activeBatch.sheetNames.join(', ')} · ${filteredRows.length} ${t('archivedRows')}`,
+      filename: `archive_${activeBatch.workbookName.replace(/\.[^.]+$/, '')}`,
+      initialFormat: format,
+      sections: [
+        {
+          id: 'archive_rows',
+          title: activeBatch.workbookName,
+          sheetName: 'Archived Rows',
+          columns: [
+            { key: '__workbook', label: t('workbookName'), defaultSelected: false, value: (r: LegacyRow) => r.workbookName },
+            { key: '__sheet', label: t('sheetName'), value: (r: LegacyRow) => r.sheetName },
+            { key: '__row', label: t('rowNumber'), rightAlign: true, value: (r: LegacyRow) => r.rowNumber },
+            ...activeBatch.headers.map((h) => ({
+              key: h,
+              label: h,
+              value: (r: LegacyRow) => r.cells[h] ?? '',
+            })),
+          ],
+          rows: filteredRows,
+        },
+      ],
+    });
+  };
+
   // Batch Rows Inspector
   if (activeBatch) {
     return (
@@ -484,27 +520,14 @@ export function LegacyArchiveView() {
           title={activeBatch.workbookName}
           subtitle={`${activeBatch.sheetNames.join(', ')} · ${formatNumberIN(activeBatch.rowCount)} ${t('archivedRows')}`}
           actions={
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                exportToCSV(
-                  `archive_${activeBatch.workbookName.replace(/\.[^.]+$/, '')}`,
-                  [t('workbookName'), t('sheetName'), t('rowNumber'), ...activeBatch.headers],
-                  filteredRows.map((r) => [
-                    r.workbookName,
-                    r.sheetName,
-                    r.rowNumber,
-                    ...activeBatch.headers.map((h) => r.cells[h] ?? ''),
-                  ])
-                );
-                notify(t('exportedSuccess'), 'info');
-              }}
+            <ExportGroup
+              label={t('exportLabel')}
+              onCsv={() => openArchiveExport('csv')}
+              onExcel={() => openArchiveExport('excel')}
+              onPdf={() => openArchiveExport('pdf')}
+              onPrint={() => openArchiveExport('print')}
               disabled={filteredRows.length === 0}
-            >
-              <Download className="h-3.5 w-3.5" />
-              {t('exportCsv')}
-            </Button>
+            />
           }
         />
 
@@ -577,6 +600,7 @@ export function LegacyArchiveView() {
             </table>
           </div>
         )}
+        <ColumnExportModal request={exportReq} onClose={() => setExportReq(null)} />
       </div>
     );
   }

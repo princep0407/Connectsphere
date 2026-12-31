@@ -1,4 +1,4 @@
-import { ArrowLeft, Download, ListChecks, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ListChecks, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -10,7 +10,7 @@ import {
   saveDynamicEntry,
   saveDynamicList,
 } from '../../lib/firestoreService';
-import { exportToCSV, formatNumberIN, safeId } from '../../lib/format';
+import { formatNumberIN, safeId } from '../../lib/format';
 import {
   type DynamicFieldDef,
   type DynamicFieldType,
@@ -20,8 +20,14 @@ import {
   FIELD_LIMITS,
 } from '../../types/models';
 import {
+  ColumnExportModal,
+  type ColumnExportRequest,
+  type ExportPrintFormat,
+} from '../ui/ColumnExportModal';
+import {
   Button,
   EmptyState,
+  ExportGroup,
   Field,
   Modal,
   SectionHeader,
@@ -65,6 +71,7 @@ export function DynamicListsView({ focusId }: { focusId?: string }) {
   const [entryModal, setEntryModal] = useState(false);
   const [editingEntryId, setEditingEntryId] = useState<string | undefined>();
   const [entryValues, setEntryValues] = useState<Record<string, string | number | boolean>>({});
+  const [exportReq, setExportReq] = useState<ColumnExportRequest | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -254,6 +261,37 @@ export function DynamicListsView({ focusId }: { focusId?: string }) {
     });
   };
 
+  const openListEntriesExport = (format: ExportPrintFormat) => {
+    if (!activeList) return;
+    setExportReq({
+      storageKey: `dynamic_list_${activeList.id}`,
+      title: activeList.name,
+      subtitle: [activeList.eventName || t('globalScope'), `${filteredEntries.length} ${t('entries')}`]
+        .filter(Boolean)
+        .join(' · '),
+      filename: `list_${activeList.name.replace(/\s+/g, '_')}`,
+      initialFormat: format,
+      sections: [
+        {
+          id: 'entries',
+          title: activeList.name,
+          sheetName: activeList.name.slice(0, 31) || 'Entries',
+          columns: activeList.fields.map((f) => ({
+            key: f.id,
+            label: f.label,
+            rightAlign: f.type === 'number',
+            value: (ent: DynamicListEntry) => {
+              const val = ent.values[f.id];
+              if (f.type === 'checkbox') return val ? 'Yes' : 'No';
+              return val ?? '';
+            },
+          })),
+          rows: filteredEntries,
+        },
+      ],
+    });
+  };
+
   if (activeList) {
     return (
       <div className="space-y-5">
@@ -271,24 +309,14 @@ export function DynamicListsView({ focusId }: { focusId?: string }) {
             .join(' · ')}
           actions={
             <>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  exportToCSV(
-                    `list_${activeList.name.replace(/\s+/g, '_')}`,
-                    activeList.fields.map((f) => f.label),
-                    filteredEntries.map((ent) =>
-                      activeList.fields.map((f) => ent.values[f.id] ?? '')
-                    )
-                  );
-                  notify(t('exportedSuccess'), 'info');
-                }}
+              <ExportGroup
+                label={t('exportLabel')}
+                onCsv={() => openListEntriesExport('csv')}
+                onExcel={() => openListEntriesExport('excel')}
+                onPdf={() => openListEntriesExport('pdf')}
+                onPrint={() => openListEntriesExport('print')}
                 disabled={filteredEntries.length === 0}
-              >
-                <Download className="h-3.5 w-3.5" />
-                {t('exportCsv')}
-              </Button>
+              />
               {canManageEventsAndLists && (
                 <>
                   <Button variant="secondary" size="sm" onClick={() => openEditList(activeList)}>
@@ -471,6 +499,7 @@ export function DynamicListsView({ focusId }: { focusId?: string }) {
             ))}
           </form>
         </Modal>
+        <ColumnExportModal request={exportReq} onClose={() => setExportReq(null)} />
       </div>
     );
   }
@@ -494,7 +523,7 @@ export function DynamicListsView({ focusId }: { focusId?: string }) {
         <SelectInput
           value={eventFilter}
           onChange={(e) => setEventFilter(e.target.value)}
-          className="sm:w-64"
+          className="w-full sm:w-64"
         >
           <option value="all">{t('all')}</option>
           <option value="global">{t('globalScope')}</option>

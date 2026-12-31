@@ -877,11 +877,79 @@ export function exportFullAnalyticsPdf(params: {
   finalizeAndSave(doc, 'connectsphere_full_analytics_report');
 }
 
+export interface DynamicPdfSection {
+  title: string;
+  subtitle?: string;
+  kpis?: PdfKpiItem[];
+  headers: string[];
+  rows: (string | number | boolean | null | undefined)[][];
+  foot?: string[];
+  rightAlignCols?: number[];
+}
+
+function renderDynamicSectionTable(doc: jsPDF, startY: number, section: DynamicPdfSection): number {
+  let y = drawSectionHeading(doc, startY, `${section.title} (${formatNumberIN(section.rows.length)})`, section.subtitle);
+  if (section.kpis && section.kpis.length > 0) {
+    y = drawKpiStrip(doc, y, section.kpis);
+  }
+
+  const colStyles: Record<number, { halign?: 'left' | 'right' | 'center' }> = {};
+  (section.rightAlignCols ?? []).forEach((idx) => {
+    colStyles[idx] = { halign: 'right' };
+  });
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: MARGIN_X, right: MARGIN_X, bottom: 16 },
+    head: [section.headers.map((h) => pdfText(h))],
+    body: section.rows.map((row) =>
+      row.map((cell) => {
+        if (cell === null || cell === undefined || cell === '') return '-';
+        if (typeof cell === 'boolean') return cell ? 'Yes' : 'No';
+        return pdfText(cell);
+      })
+    ),
+    ...(section.foot ? { foot: [section.foot.map((f) => pdfText(f, ''))] } : {}),
+    showFoot: 'lastPage',
+    headStyles: {
+      fillColor: [238, 242, 255],
+      textColor: [30, 27, 75],
+      fontStyle: 'bold',
+      fontSize: section.headers.length > 9 ? 7.0 : 7.8,
+      lineWidth: 0.15,
+      lineColor: [199, 210, 254],
+    },
+    bodyStyles: {
+      fontSize: section.headers.length > 9 ? 6.8 : 7.4,
+      textColor: [30, 41, 59],
+      cellPadding: 2.1,
+      lineWidth: 0.1,
+      lineColor: [226, 232, 240],
+      valign: 'top',
+    },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
+      fontStyle: 'bold',
+      fontSize: 7.2,
+      lineWidth: 0.2,
+      lineColor: [203, 213, 225],
+    },
+    columnStyles: colStyles,
+  });
+
+  return getLastY(doc, y) + 8;
+}
+
 export function exportGenericTablePdf(params: {
   title: string;
   subtitle?: string;
+  kpis?: PdfKpiItem[];
   headers: string[];
   rows: (string | number | boolean | null | undefined)[][];
+  foot?: string[];
+  rightAlignCols?: number[];
   filename: string;
 }): void {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -891,36 +959,41 @@ export function exportGenericTablePdf(params: {
     params.subtitle || `Total Records: ${formatNumberIN(params.rows.length)}`
   );
 
-  y = drawSectionHeading(doc, y, `${params.title} (${formatNumberIN(params.rows.length)})`);
+  if (params.kpis && params.kpis.length > 0) {
+    y = drawKpiStrip(doc, y, params.kpis);
+  }
 
-  autoTable(doc, {
-    startY: y,
-    margin: { left: MARGIN_X, right: MARGIN_X, bottom: 16 },
-    head: [params.headers.map((h) => pdfText(h))],
-    body: params.rows.map((row) =>
-      row.map((cell) => {
-        if (cell === null || cell === undefined || cell === '') return '-';
-        if (typeof cell === 'boolean') return cell ? 'Yes' : 'No';
-        return pdfText(cell);
-      })
-    ),
-    headStyles: {
-      fillColor: [238, 242, 255],
-      textColor: [30, 27, 75],
-      fontStyle: 'bold',
-      fontSize: 7.2,
-      lineWidth: 0.15,
-      lineColor: [199, 210, 254],
-    },
-    bodyStyles: {
-      fontSize: 6.9,
-      textColor: [30, 41, 59],
-      cellPadding: 2,
-      lineWidth: 0.1,
-      lineColor: [226, 232, 240],
-      valign: 'top',
-    },
-    alternateRowStyles: { fillColor: [248, 250, 252] },
+  renderDynamicSectionTable(doc, y, {
+    title: params.title,
+    headers: params.headers,
+    rows: params.rows,
+    foot: params.foot,
+    rightAlignCols: params.rightAlignCols,
+  });
+
+  finalizeAndSave(doc, params.filename);
+}
+
+export function exportDynamicSectionsPdf(params: {
+  title: string;
+  subtitle: string;
+  executiveKpis?: PdfKpiItem[];
+  sections: DynamicPdfSection[];
+  filename: string;
+}): void {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  let y = drawDocumentBanner(doc, params.title, params.subtitle);
+
+  if (params.executiveKpis && params.executiveKpis.length > 0) {
+    y = drawKpiStrip(doc, y, params.executiveKpis);
+  }
+
+  params.sections.forEach((section, index) => {
+    if (index > 0 && y > 45) {
+      doc.addPage();
+      y = 14;
+    }
+    y = renderDynamicSectionTable(doc, y, section);
   });
 
   finalizeAndSave(doc, params.filename);

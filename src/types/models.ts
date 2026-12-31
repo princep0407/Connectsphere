@@ -2,7 +2,7 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type UserRole = 'admin' | 'manager' | 'coordinator' | 'viewer' | 'pending';
 export type UserStatus = 'active' | 'pending' | 'disabled';
-export type EventStatus = 'upcoming' | 'active' | 'completed';
+export type EventStatus = '' | 'upcoming' | 'active' | 'completed';
 export type AttendanceStatus = 'registered' | 'confirmed' | 'attended' | 'cancelled';
 export type CommitmentStatus = 'pending' | 'partial' | 'completed';
 export type PaymentMode = 'cash' | 'online' | 'upi' | 'bank_transfer' | 'cheque' | 'other';
@@ -134,12 +134,12 @@ export interface EventRecord {
   orgId: 'default';
   name: string;
   year?: string;
-  startDate: string;
+  startDate?: string;
   endDate?: string;
   location: string;
   description?: string;
   remark?: string;
-  status: EventStatus;
+  status?: EventStatus;
   registrationCount: number;
   createdBy: string;
   createdAt?: Timestamp;

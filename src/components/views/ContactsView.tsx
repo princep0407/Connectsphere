@@ -1,4 +1,4 @@
-import { AlertTriangle, Link2, Pencil, Plus, Printer, Search, Trash2, Unlink, Users } from 'lucide-react';
+import { AlertTriangle, Link2, Pencil, Plus, Search, Trash2, Unlink, Users } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -11,14 +11,19 @@ import {
   saveContact,
   syncMissingCompaniesToContacts,
 } from '../../lib/firestoreService';
-import { exportToCSV, exportToExcel, normalizeEmail, normalizePhone } from '../../lib/format';
-import { exportGenericTablePdf } from '../../lib/pdfExport';
+import { normalizeEmail, normalizePhone } from '../../lib/format';
 import {
   type Company,
   type CompanyContactLink,
   type Contact,
   FIELD_LIMITS,
 } from '../../types/models';
+import {
+  ColumnExportModal,
+  type ColumnExportRequest,
+  type ExportColumnDef,
+  type ExportPrintFormat,
+} from '../ui/ColumnExportModal';
 import {
   Button,
   EmptyState,
@@ -60,6 +65,7 @@ export function ContactsView({ focusId }: { focusId?: string }) {
   const [linkCompanyId, setLinkCompanyId] = useState('');
   const [linkDesignation, setLinkDesignation] = useState('');
   const [linkPrimary, setLinkPrimary] = useState(false);
+  const [exportReq, setExportReq] = useState<ColumnExportRequest | null>(null);
   const syncedOnceRef = useRef(false);
 
   const load = useCallback(async () => {
@@ -216,39 +222,39 @@ export function ContactsView({ focusId }: { focusId?: string }) {
     await load();
   };
 
-  const contactExportHeaders = ['Full Name', 'Mobile', 'Alternate Phone', 'Email', 'City', 'State', 'Address', 'Linked Companies', 'Notes'];
-  const buildContactExportRows = () =>
-    filtered.map((ct) => [
-      ct.fullName,
-      ct.mobile,
-      ct.altPhone || '',
-      ct.email || '',
-      ct.city || '',
-      ct.state || '',
-      ct.address || '',
-      (linksByContact.get(ct.id) ?? []).map((l) => l.companyName).join('; '),
-      ct.notes || '',
-    ]);
+  const contactExportColumns: ExportColumnDef<Contact>[] = [
+    { key: 'fullName', label: 'Full Name', value: (ct) => ct.fullName },
+    { key: 'mobile', label: 'Mobile', value: (ct) => ct.mobile || '' },
+    { key: 'altPhone', label: 'Alternate Phone', defaultSelected: false, value: (ct) => ct.altPhone || '' },
+    { key: 'email', label: 'Email', value: (ct) => ct.email || '' },
+    { key: 'city', label: 'City', value: (ct) => ct.city || '' },
+    { key: 'state', label: 'State', value: (ct) => ct.state || '' },
+    { key: 'address', label: 'Address', defaultSelected: false, value: (ct) => ct.address || '' },
+    {
+      key: 'linkedCompanies',
+      label: 'Linked Companies',
+      value: (ct) => (linksByContact.get(ct.id) ?? []).map((l) => l.companyName).join('; '),
+    },
+    { key: 'notes', label: 'Notes', defaultSelected: false, value: (ct) => ct.notes || '' },
+  ];
 
-  const handleExport = () => {
-    exportToCSV('connectsphere_contacts', contactExportHeaders, buildContactExportRows());
-    notify(t('exportedSuccess'), 'info');
-  };
-
-  const handleExportExcel = () => {
-    exportToExcel('connectsphere_contacts', 'Contacts', contactExportHeaders, buildContactExportRows());
-    notify(t('excelExportedSuccess'), 'info');
-  };
-
-  const handleExportPdf = () => {
-    exportGenericTablePdf({
+  const openContactsExport = (format: ExportPrintFormat) => {
+    setExportReq({
+      storageKey: 'contacts_directory',
       title: 'Contacts Directory',
       subtitle: `Total Contacts: ${filtered.length}`,
-      headers: contactExportHeaders,
-      rows: buildContactExportRows(),
       filename: 'connectsphere_contacts',
+      initialFormat: format,
+      sections: [
+        {
+          id: 'contacts',
+          title: 'Contacts',
+          sheetName: 'Contacts',
+          columns: contactExportColumns,
+          rows: filtered,
+        },
+      ],
     });
-    notify(t('pdfExportedSuccess'), 'info');
   };
 
   const selectedLinks = selected ? linksByContact.get(selected.id) ?? [] : [];
@@ -262,15 +268,12 @@ export function ContactsView({ focusId }: { focusId?: string }) {
           <>
             <ExportGroup
               label={t('exportLabel')}
-              onCsv={handleExport}
-              onExcel={handleExportExcel}
-              onPdf={handleExportPdf}
+              onCsv={() => openContactsExport('csv')}
+              onExcel={() => openContactsExport('excel')}
+              onPdf={() => openContactsExport('pdf')}
+              onPrint={() => openContactsExport('print')}
               disabled={filtered.length === 0}
             />
-            <Button variant="secondary" size="sm" onClick={() => window.print()}>
-              <Printer className="h-3.5 w-3.5" />
-              {t('print')}
-            </Button>
             {canManageDirectoryAndFinance && (
               <Button variant="primary" size="sm" onClick={openCreate}>
                 <Plus className="h-3.5 w-3.5" />
@@ -619,6 +622,7 @@ export function ContactsView({ focusId }: { focusId?: string }) {
           </div>
         )}
       </Modal>
+      <ColumnExportModal request={exportReq} onClose={() => setExportReq(null)} />
     </div>
   );
 }

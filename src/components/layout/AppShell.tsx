@@ -202,7 +202,7 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-[100dvh] bg-slate-50 flex overflow-x-clip app-screen-shell">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-[248px] shrink-0 border-r border-slate-200 bg-white sticky top-0 h-screen no-print">
         {navContent}
@@ -211,7 +211,7 @@ export function AppShell({
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex no-print">
-          <div className="w-[260px] bg-white border-r border-slate-200 h-full shadow-lg">
+          <div className="w-[272px] max-w-[85vw] bg-white border-r border-slate-200 h-[100dvh] shadow-lg">
             {navContent}
           </div>
           <button
@@ -225,11 +225,11 @@ export function AppShell({
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-14 border-b border-slate-200 bg-white/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 h-14 border-b border-slate-200 bg-white/95 backdrop-blur px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 no-print">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
-              className="lg:hidden rounded-md p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+              className="lg:hidden rounded-md min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
             >
@@ -244,11 +244,12 @@ export function AppShell({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onOpenSearch}
-              className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-500 hover:bg-white hover:border-slate-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label={t('quickSearch')}
+              className="flex items-center justify-center gap-2 rounded-md border border-slate-200 bg-slate-50 min-h-[38px] min-w-[38px] sm:min-w-0 sm:min-h-0 px-2.5 py-1.5 text-xs text-slate-500 hover:bg-white hover:border-slate-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Search className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t('quickSearch')}</span>
@@ -268,38 +269,41 @@ export function AppShell({
               </button>
 
               {langMenuOpen && (
-                <div className="absolute right-0 mt-2 w-32 rounded-lg border border-slate-200 bg-white py-1 shadow-lg z-50">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLang('en');
-                      setLangMenuOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      lang === 'en' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    English (EN)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLang('gu');
-                      setLangMenuOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      lang === 'gu' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    ગુજરાતી (GU)
-                  </button>
-                </div>
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setLangMenuOpen(false)} aria-hidden="true" />
+                  <div className="absolute right-0 mt-2 w-32 rounded-lg border border-slate-200 bg-white py-1 shadow-lg z-50">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLang('en');
+                        setLangMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                        lang === 'en' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      English (EN)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLang('gu');
+                        setLangMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                        lang === 'gu' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      ગુજરાતી (GU)
+                    </button>
+                  </div>
+                </>
               )}
             </div>
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 py-6 print-surface">
+        <main className="flex-1 w-full max-w-[1320px] min-w-0 mx-auto px-3 sm:px-6 py-4 sm:py-6 print-surface">
           {children}
         </main>
       </div>

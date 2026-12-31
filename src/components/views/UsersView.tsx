@@ -144,7 +144,7 @@ export function UsersView() {
                       {isSelf && <span className="ml-2 text-xs font-normal text-indigo-700">· You</span>}
                     </td>
                     <td className="px-4 py-3 text-xs font-mono text-slate-700 bg-slate-50/50 rounded">{u.userId}</td>
-                    <td className="px-4 py-3 w-40">
+                    <td className="px-4 py-3 min-w-[140px]">
                       <SelectInput
                         value={u.role}
                         disabled={isSelf || savingUid === u.uid}
@@ -164,7 +164,7 @@ export function UsersView() {
                         <option value="pending">{t('rolePending')}</option>
                       </SelectInput>
                     </td>
-                    <td className="px-4 py-3 w-36">
+                    <td className="px-4 py-3 min-w-[125px]">
                       <SelectInput
                         value={u.status}
                         disabled={isSelf || savingUid === u.uid}
@@ -245,7 +245,7 @@ export function UsersView() {
               className="font-mono"
             />
           </Field>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label={t('userRole')}>
               <SelectInput value={newRole} onChange={(e) => setNewRole(e.target.value as UserRole)}>
                 <option value="admin">{t('roleAdmin')}</option>

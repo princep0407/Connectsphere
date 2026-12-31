@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, ExternalLink, Link2, MapPin, Pencil, Plus, Printer, Search, Trash2, Unlink, X } from 'lucide-react';
+import { Building2, CalendarDays, ExternalLink, Link2, MapPin, Pencil, Plus, Search, Trash2, Unlink, X } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -14,8 +14,7 @@ import {
   saveCompany,
   syncMissingCompaniesToContacts,
 } from '../../lib/firestoreService';
-import { exportToCSV, exportToExcel, formatDate, formatINR, getCompanyReferences, normalizePhone, safeMapsUrl } from '../../lib/format';
-import { exportGenericTablePdf } from '../../lib/pdfExport';
+import { formatDate, formatINR, getCompanyReferences, normalizePhone, safeMapsUrl } from '../../lib/format';
 import {
   type AttendanceStatus,
   type Commitment,
@@ -29,6 +28,12 @@ import {
   FIELD_LIMITS,
   type PaymentMode,
 } from '../../types/models';
+import {
+  ColumnExportModal,
+  type ColumnExportRequest,
+  type ExportColumnDef,
+  type ExportPrintFormat,
+} from '../ui/ColumnExportModal';
 import {
   Button,
   EmptyState,
@@ -81,6 +86,7 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
   const [linkContactId, setLinkContactId] = useState('');
   const [linkDesignation, setLinkDesignation] = useState('');
   const [linkPrimary, setLinkPrimary] = useState(false);
+  const [exportReq, setExportReq] = useState<ColumnExportRequest | null>(null);
   const syncedOnceRef = useRef(false);
 
   const load = useCallback(async () => {
@@ -310,69 +316,62 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
     await load();
   };
 
-  const companyExportHeaders = [
-    'Name',
-    'Category',
-    'Owners',
-    'References',
-    'Registration No',
-    'GST No',
-    'Phone',
-    'Email',
-    'Address',
-    'City',
-    'State',
-    'PIN',
-    'Website',
-    'Google Maps Link',
-    'Linked Contacts',
-    'Notes',
+  const companyExportColumns: ExportColumnDef<Company>[] = [
+    { key: 'name', label: 'Company Name', value: (c) => c.name },
+    { key: 'category', label: 'Category', value: (c) => c.category || '-' },
+    {
+      key: 'owners',
+      label: 'Owners',
+      value: (c) =>
+        (c.owners ?? [])
+          .filter((o) => o.name || o.phone)
+          .map((o) => [o.name, o.phone].filter(Boolean).join(' - '))
+          .join('; '),
+    },
+    {
+      key: 'references',
+      label: 'References',
+      value: (c) =>
+        getCompanyReferences(c)
+          .map((r) => [r.name, r.phone].filter(Boolean).join(' - '))
+          .join('; '),
+    },
+    { key: 'registrationNo', label: 'Registration No', defaultSelected: false, value: (c) => c.registrationNo || '' },
+    { key: 'gstNo', label: 'GST No', defaultSelected: false, value: (c) => c.gstNo || '' },
+    { key: 'phone', label: 'Phone', value: (c) => c.phone || '' },
+    { key: 'email', label: 'Email', value: (c) => c.email || '' },
+    { key: 'address', label: 'Address', defaultSelected: false, value: (c) => c.address || '' },
+    { key: 'city', label: 'City', value: (c) => c.city || '' },
+    { key: 'state', label: 'State', value: (c) => c.state || '' },
+    { key: 'pincode', label: 'PIN', defaultSelected: false, value: (c) => c.pincode || '' },
+    { key: 'website', label: 'Website', defaultSelected: false, value: (c) => c.website || '' },
+    { key: 'mapLink', label: 'Google Maps Link', defaultSelected: false, value: (c) => c.mapLink || '' },
+    {
+      key: 'linkedContacts',
+      label: 'Linked Contacts',
+      rightAlign: true,
+      value: (c) => (linksByCompany.get(c.id) ?? []).length,
+    },
+    { key: 'notes', label: 'Notes', defaultSelected: false, value: (c) => c.notes || '' },
   ];
 
-  const buildCompanyExportRows = () =>
-    filtered.map((c) => [
-      c.name,
-      c.category,
-      (c.owners ?? [])
-        .filter((o) => o.name || o.phone)
-        .map((o) => [o.name, o.phone].filter(Boolean).join(' - '))
-        .join('; '),
-      getCompanyReferences(c)
-        .map((r) => [r.name, r.phone].filter(Boolean).join(' - '))
-        .join('; '),
-      c.registrationNo || '',
-      c.gstNo || '',
-      c.phone || '',
-      c.email || '',
-      c.address || '',
-      c.city,
-      c.state,
-      c.pincode || '',
-      c.website || '',
-      c.mapLink || '',
-      (linksByCompany.get(c.id) ?? []).length,
-      c.notes || '',
-    ]);
-
-  const handleExport = () => {
-    exportToCSV('connectsphere_companies', companyExportHeaders, buildCompanyExportRows());
-    notify(t('exportedSuccess'), 'info');
-  };
-
-  const handleExportExcel = () => {
-    exportToExcel('connectsphere_companies', 'Companies', companyExportHeaders, buildCompanyExportRows());
-    notify(t('excelExportedSuccess'), 'info');
-  };
-
-  const handleExportPdf = () => {
-    exportGenericTablePdf({
+  const openCompaniesExport = (format: ExportPrintFormat) => {
+    setExportReq({
+      storageKey: 'companies_directory',
       title: 'Companies Directory',
       subtitle: `Total Companies: ${filtered.length}`,
-      headers: companyExportHeaders.slice(0, 12),
-      rows: buildCompanyExportRows().map((r) => r.slice(0, 12)),
       filename: 'connectsphere_companies',
+      initialFormat: format,
+      sections: [
+        {
+          id: 'companies',
+          title: 'Companies',
+          sheetName: 'Companies',
+          columns: companyExportColumns,
+          rows: filtered,
+        },
+      ],
     });
-    notify(t('pdfExportedSuccess'), 'info');
   };
 
   const modeText = (m?: PaymentMode | string) => {
@@ -549,15 +548,12 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
           <>
             <ExportGroup
               label={t('exportLabel')}
-              onCsv={handleExport}
-              onExcel={handleExportExcel}
-              onPdf={handleExportPdf}
+              onCsv={() => openCompaniesExport('csv')}
+              onExcel={() => openCompaniesExport('excel')}
+              onPdf={() => openCompaniesExport('pdf')}
+              onPrint={() => openCompaniesExport('print')}
               disabled={filtered.length === 0}
             />
-            <Button variant="secondary" size="sm" onClick={() => window.print()}>
-              <Printer className="h-3.5 w-3.5" />
-              {t('print')}
-            </Button>
             {canManageDirectoryAndFinance && (
               <Button variant="primary" size="sm" onClick={openCreate}>
                 <Plus className="h-3.5 w-3.5" />
@@ -833,7 +829,7 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
               onChange={(e) => setForm({ ...form, city: e.target.value })}
             />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label={t('state')}>
               <TextInput
                 maxLength={FIELD_LIMITS.CITY_STATE}
@@ -1011,28 +1007,28 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
         {selected && (
           <div className="space-y-6">
             {/* At-a-Glance Summary Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 border border-slate-200 rounded-lg bg-slate-50/70 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
-              <div className="p-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-px border border-slate-200 rounded-lg bg-slate-200 overflow-hidden">
+              <div className="bg-slate-50/80 p-3 min-w-0">
                 <div className="text-[11px] text-slate-500">{t('eventsInvited')}</div>
                 <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-indigo-700">
                   {selectedUniqueEventCount}
                 </div>
               </div>
-              <div className="p-3">
+              <div className="bg-slate-50/80 p-3 min-w-0">
                 <div className="text-[11px] text-slate-500">{t('sevaRecordsCount')}</div>
                 <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-slate-900">
                   {selectedCommitments.length}
                 </div>
               </div>
-              <div className="p-3">
+              <div className="bg-slate-50/80 p-3 min-w-0">
                 <div className="text-[11px] text-slate-500">{t('committedAmount')}</div>
-                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-emerald-700">
+                <div className="mt-0.5 text-sm sm:text-base font-semibold font-mono font-tabular text-emerald-700 break-words">
                   {formatINR(selectedSevaTotals.committed)}
                 </div>
               </div>
-              <div className="p-3">
+              <div className="bg-slate-50/80 p-3 min-w-0">
                 <div className="text-[11px] text-slate-500">{t('balanceAmount')}</div>
-                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-amber-700">
+                <div className="mt-0.5 text-sm sm:text-base font-semibold font-mono font-tabular text-amber-700 break-words">
                   {formatINR(selectedSevaTotals.balance)}
                 </div>
               </div>
@@ -1216,22 +1212,22 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
                 <p className="text-xs text-slate-500">{t('noSevaHistory')}</p>
               ) : (
                 <>
-                  <div className="grid grid-cols-3 border border-slate-200 rounded-md bg-slate-50 divide-x divide-slate-200 text-center">
-                    <div className="p-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-px border border-slate-200 rounded-md bg-slate-200 overflow-hidden text-left sm:text-center">
+                    <div className="bg-slate-50 p-2.5 min-w-0">
                       <div className="text-[11px] text-slate-500">{t('committedAmount')}</div>
-                      <div className="mt-0.5 text-xs font-semibold font-mono font-tabular text-slate-900">
+                      <div className="mt-0.5 text-xs font-semibold font-mono font-tabular text-slate-900 break-words">
                         {formatINR(selectedSevaTotals.committed)}
                       </div>
                     </div>
-                    <div className="p-2.5">
+                    <div className="bg-slate-50 p-2.5 min-w-0">
                       <div className="text-[11px] text-slate-500">{t('receivedAmount')}</div>
-                      <div className="mt-0.5 text-xs font-semibold font-mono font-tabular text-emerald-700">
+                      <div className="mt-0.5 text-xs font-semibold font-mono font-tabular text-emerald-700 break-words">
                         {formatINR(selectedSevaTotals.received)}
                       </div>
                     </div>
-                    <div className="p-2.5">
+                    <div className="bg-slate-50 p-2.5 min-w-0">
                       <div className="text-[11px] text-slate-500">{t('balanceAmount')}</div>
-                      <div className="mt-0.5 text-xs font-semibold font-mono font-tabular text-amber-700">
+                      <div className="mt-0.5 text-xs font-semibold font-mono font-tabular text-amber-700 break-words">
                         {formatINR(selectedSevaTotals.balance)}
                       </div>
                     </div>
@@ -1380,6 +1376,7 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
           </div>
         )}
       </Modal>
+      <ColumnExportModal request={exportReq} onClose={() => setExportReq(null)} />
     </div>
   );
 }

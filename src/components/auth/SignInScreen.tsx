@@ -26,7 +26,7 @@ export function SignInScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 grid lg:grid-cols-12 items-stretch overflow-hidden">
+    <div className="min-h-[100dvh] bg-slate-50 grid lg:grid-cols-12 items-stretch overflow-x-clip">
       {/* Left Architectural Visual Panel */}
       <div className="hidden lg:flex lg:col-span-5 relative overflow-hidden bg-slate-900">
         {!imgFailed && (
@@ -107,8 +107,8 @@ export function SignInScreen() {
       </div>
 
       {/* Right Login Panel with Stylish UI & UX Animation */}
-      <div className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-12 bg-gradient-to-br from-slate-50 via-indigo-50/30 to-slate-100">
-        <div className="flex items-center justify-between">
+      <div className="lg:col-span-7 flex flex-col justify-between p-4 sm:p-10 lg:p-12 bg-gradient-to-br from-slate-50 via-indigo-50/30 to-slate-100">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 lg:hidden">
             <BrandMark size={28} />
             <span className="text-base font-semibold tracking-tight text-slate-900">
@@ -129,45 +129,48 @@ export function SignInScreen() {
             </button>
 
             {langMenuOpen && (
-              <div className="absolute right-0 mt-2 w-36 rounded-xl border border-slate-200 bg-white py-1 shadow-lg z-50 animate-fadeIn">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLang('en');
-                    setLangMenuOpen(false);
-                  }}
-                  className={`w-full text-left px-4 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                    lang === 'en' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  English
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLang('gu');
-                    setLangMenuOpen(false);
-                  }}
-                  className={`w-full text-left px-4 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                    lang === 'gu' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  ગુજરાતી
-                </button>
-              </div>
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setLangMenuOpen(false)} aria-hidden="true" />
+                <div className="absolute right-0 mt-2 w-36 rounded-xl border border-slate-200 bg-white py-1 shadow-lg z-50 animate-fadeIn">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLang('en');
+                      setLangMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-4 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                      lang === 'en' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLang('gu');
+                      setLangMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-4 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                      lang === 'gu' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    ગુજરાતી
+                  </button>
+                </div>
+              </>
             )}
           </div>
         </div>
 
-        <div className="mx-auto w-full max-w-md py-8 space-y-6 animate-fadeIn">
+        <div className="mx-auto w-full max-w-md py-6 sm:py-8 space-y-5 sm:space-y-6 animate-fadeIn">
           <div className="space-y-2 text-center lg:text-left">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
               {t('signInTitle')}
             </h1>
-            <p className="text-sm text-slate-600 leading-relaxed">{t('signInSubtitle')}</p>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{t('signInSubtitle')}</p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white/90 backdrop-blur-xl p-7 shadow-xl shadow-slate-200/50 space-y-5 transition-all duration-300">
+          <div className="rounded-2xl border border-slate-200/80 bg-white/90 backdrop-blur-xl p-5 sm:p-7 shadow-xl shadow-slate-200/50 space-y-5 transition-all duration-300">
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-slate-700">
@@ -183,7 +186,7 @@ export function SignInScreen() {
                     placeholder="e.g. admin"
                     value={userIdInput}
                     onChange={(e) => setUserIdInput(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-all font-mono"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-3 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-all font-mono"
                   />
                 </div>
               </div>
@@ -202,7 +205,7 @@ export function SignInScreen() {
                     placeholder="••••••••"
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-all font-mono"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-10 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-all font-mono"
                   />
                   <button
                     type="button"
@@ -246,17 +249,17 @@ export function PendingAccessScreen() {
   const isDisabled = profile?.status === 'disabled';
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      <header className="h-16 border-b border-slate-200 bg-white px-8 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+    <div className="min-h-[100dvh] bg-slate-50 flex flex-col">
+      <header className="h-14 sm:h-16 border-b border-slate-200 bg-white px-4 sm:px-8 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
           <BrandMark size={28} />
-          <span className="text-sm font-semibold text-slate-900">{t('appName')}</span>
+          <span className="text-sm font-semibold text-slate-900 truncate">{t('appName')}</span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setLang(lang === 'en' ? 'gu' : 'en')}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white cursor-pointer whitespace-nowrap"
           >
             <Languages className="h-3.5 w-3.5 text-indigo-700" />
             <span>{lang === 'en' ? 'ગુજરાતી' : 'English'}</span>
@@ -267,8 +270,8 @@ export function PendingAccessScreen() {
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-5 shadow-xl shadow-slate-200/50">
+      <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-5 sm:p-8 text-center space-y-5 shadow-xl shadow-slate-200/50">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-700">
             {isDisabled ? <ShieldOff className="h-6 w-6 text-red-600" /> : <Clock className="h-6 w-6 text-amber-600 animate-spin" style={{ animationDuration: '6s' }} />}
           </div>

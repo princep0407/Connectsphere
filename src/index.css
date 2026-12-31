@@ -12,6 +12,16 @@
     color: #0f172a;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
   }
 
   .font-tabular {
@@ -62,6 +72,14 @@
   }
 
   .print-only {
+    display: none;
+  }
+
+  body.printing-custom-sheet .app-screen-shell {
+    display: none !important;
+  }
+
+  body.printing-custom-sheet .custom-print-sheet {
     display: block !important;
   }
 
@@ -86,4 +104,8 @@
     border-bottom: 1px solid #cbd5e1 !important;
     padding: 6px 8px !important;
   }
+}
+
+.custom-print-sheet {
+  display: none;
 }

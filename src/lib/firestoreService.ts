@@ -658,12 +658,12 @@ export async function saveEvent(
     id?: string;
     name: string;
     year?: string;
-    startDate: string;
+    startDate?: string;
     endDate?: string;
     location: string;
     description?: string;
     remark?: string;
-    status: EventStatus;
+    status?: EventStatus;
   },
   actor: UserProfile
 ): Promise<string> {
@@ -679,7 +679,7 @@ export async function saveEvent(
     location: clampString(input.location, 200),
     description: clampString(input.description, FIELD_LIMITS.DESCRIPTION),
     remark: clampString(input.remark, FIELD_LIMITS.NOTES),
-    status: input.status,
+    status: input.status ?? '',
     updatedAt: serverTimestamp(),
   };
 
