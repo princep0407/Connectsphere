@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, FileText, Info, X } from 'lucide-react';
 import React, { Component, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 
@@ -47,6 +47,65 @@ export function Button({
     ghost: 'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-transparent',
   };
   return <button type={type} className={`${base} ${sizes[size]} ${variants[variant]} ${className}`} {...props} />;
+}
+
+export function ExportGroup({
+  onCsv,
+  onExcel,
+  onPdf,
+  disabled = false,
+  count,
+  label,
+}: {
+  onCsv: () => void;
+  onExcel: () => void;
+  onPdf: () => void;
+  disabled?: boolean;
+  count?: number;
+  label?: string;
+}) {
+  const { t } = useApp();
+  const suffix = typeof count === 'number' ? ` (${count})` : '';
+  return (
+    <div className="inline-flex items-center rounded-md border border-slate-200 bg-white overflow-hidden divide-x divide-slate-200 no-print shrink-0">
+      {label && (
+        <span className="px-2.5 py-1.5 text-[11px] font-medium text-slate-500 bg-slate-50 whitespace-nowrap">
+          {label}
+          {suffix}
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={onCsv}
+        disabled={disabled}
+        title={t('exportCsv')}
+        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+      >
+        <Download className="h-3.5 w-3.5 text-slate-500" />
+        <span>CSV</span>
+      </button>
+      <button
+        type="button"
+        onClick={onExcel}
+        disabled={disabled}
+        title={t('exportExcel')}
+        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+      >
+        <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+        <span>Excel</span>
+      </button>
+      <button
+        type="button"
+        onClick={onPdf}
+        disabled={disabled}
+        title={t('exportPdf')}
+        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+      >
+        <FileText className="h-3.5 w-3.5 text-indigo-700" />
+        <span>PDF</span>
+      </button>
+    </div>
+  );
 }
 
 export function TextInput({

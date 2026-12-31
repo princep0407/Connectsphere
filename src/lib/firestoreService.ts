@@ -50,7 +50,7 @@ import {
   isTransientFirestoreError,
   OperationType,
 } from './firebase';
-import { clampString, normalizeEmail, normalizePhone, safeId } from './format';
+import { clampString, getCompanyReferences, normalizeEmail, normalizePhone, safeId } from './format';
 
 const MAX_LIST = 250;
 
@@ -270,10 +270,207 @@ export async function saveCompany(
       actorUid: actor.uid,
       actorName: actor.displayName,
     });
+    // Automatically add/link owners & references into Contacts & Company-Contact links
+    await syncCompanyPeopleToContacts(
+      {
+        id,
+        name: payloadBase.name,
+        city: payloadBase.city,
+        state: payloadBase.state,
+        owners: cleanOwners,
+        references: cleanReferences,
+        referenceName: fallbackRefName,
+        referencePhone: fallbackRefPhone,
+      },
+      actor
+    );
     return id;
   } catch (err) {
     handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, `companies/${id}`);
   }
+}
+
+async function syncCompanyPeopleToContacts(
+  company: {
+    id: string;
+    name: string;
+    city?: string;
+    state?: string;
+    owners?: CompanyOwner[];
+    references?: CompanyReference[];
+    referenceName?: string;
+    referencePhone?: string;
+  },
+  actor: UserProfile,
+  preloadedContacts?: Contact[],
+  preloadedLinks?: CompanyContactLink[]
+): Promise<boolean> {
+  const owners = (company.owners ?? []).filter((o) => o.name.trim());
+  const refs = getCompanyReferences(company).filter((r) => r.name.trim());
+  if (owners.length === 0 && refs.length === 0) return false;
+
+  // Merge duplicate people who appear in both Owners & References for the same company
+  type PersonEntry = {
+    name: string;
+    phone: string;
+    roles: Set<'Owner' | 'Reference'>;
+    isPrimary: boolean;
+  };
+  const mergedPeople: PersonEntry[] = [];
+  const addPerson = (nameRaw: string, phoneRaw: string, role: 'Owner' | 'Reference', isPrimary: boolean) => {
+    const cleanName = clampString(nameRaw, FIELD_LIMITS.CONTACT_NAME);
+    if (!cleanName) return;
+    const cleanPhone = clampString(phoneRaw, FIELD_LIMITS.PHONE);
+    const phoneNorm = normalizePhone(cleanPhone);
+    const nameKey = cleanName.toLowerCase();
+    const existing = mergedPeople.find(
+      (p) => (phoneNorm.length >= 6 && normalizePhone(p.phone) === phoneNorm) || p.name.toLowerCase() === nameKey
+    );
+    if (existing) {
+      existing.roles.add(role);
+      if (!existing.phone && cleanPhone) existing.phone = cleanPhone;
+      if (isPrimary) existing.isPrimary = true;
+    } else {
+      mergedPeople.push({
+        name: cleanName,
+        phone: cleanPhone,
+        roles: new Set([role]),
+        isPrimary,
+      });
+    }
+  };
+
+  owners.forEach((o, idx) => addPerson(o.name, o.phone || '', 'Owner', idx === 0));
+  refs.forEach((r) => addPerson(r.name, r.phone || '', 'Reference', false));
+  if (mergedPeople.length === 0) return false;
+
+  const contacts = preloadedContacts ?? (await listContacts());
+  const links = preloadedLinks ?? (await listCompanyContactLinks());
+  let changed = false;
+
+  for (const person of mergedPeople) {
+    const phoneNorm = normalizePhone(person.phone);
+    const nameKey = person.name.toLowerCase();
+    const roleLabel =
+      person.roles.has('Owner') && person.roles.has('Reference')
+        ? 'Owner & Reference'
+        : person.roles.has('Owner')
+        ? 'Owner'
+        : 'Reference';
+
+    let matchedContact = contacts.find((ct) => {
+      if (phoneNorm.length >= 6 && ct.mobileNormalized === phoneNorm) return true;
+      return ct.fullName.trim().toLowerCase() === nameKey;
+    });
+
+    if (!matchedContact) {
+      const contactId = safeId('cnt');
+      const newContactPayload = {
+        orgId: ORG_ID as 'default',
+        fullName: person.name,
+        mobile: person.phone,
+        mobileNormalized: phoneNorm,
+        altPhone: '',
+        email: '',
+        emailNormalized: '',
+        city: clampString(company.city, FIELD_LIMITS.CITY_STATE),
+        state: clampString(company.state, FIELD_LIMITS.CITY_STATE),
+        address: '',
+        notes: `${roleLabel} — ${company.name}`,
+        createdBy: actor.uid,
+      };
+      await setDoc(doc(db, 'contacts', contactId), {
+        ...newContactPayload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      matchedContact = { id: contactId, ...newContactPayload };
+      contacts.push(matchedContact);
+      changed = true;
+    } else if (!matchedContact.mobile && person.phone) {
+      await updateDoc(doc(db, 'contacts', matchedContact.id), {
+        mobile: person.phone,
+        mobileNormalized: phoneNorm,
+        updatedAt: serverTimestamp(),
+      });
+      matchedContact.mobile = person.phone;
+      matchedContact.mobileNormalized = phoneNorm;
+      changed = true;
+    }
+
+    const linkId = `${company.id}__${matchedContact.id}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+    const existingLink = links.find(
+      (l) => l.id === linkId || (l.companyId === company.id && l.contactId === matchedContact!.id)
+    );
+    if (!existingLink) {
+      const linkPayload = {
+        orgId: ORG_ID as 'default',
+        companyId: company.id,
+        companyName: clampString(company.name, FIELD_LIMITS.NAME),
+        contactId: matchedContact.id,
+        contactName: clampString(matchedContact.fullName, FIELD_LIMITS.CONTACT_NAME),
+        designation: roleLabel,
+        isPrimary: person.isPrimary,
+        createdBy: actor.uid,
+      };
+      await setDoc(doc(db, 'companyContacts', linkId), {
+        ...linkPayload,
+        createdAt: serverTimestamp(),
+      });
+      links.push({ id: linkId, ...linkPayload });
+      changed = true;
+    } else if (
+      !existingLink.designation ||
+      ((existingLink.designation === 'Owner' || existingLink.designation === 'Reference') &&
+        existingLink.designation !== roleLabel &&
+        roleLabel === 'Owner & Reference')
+    ) {
+      await updateDoc(doc(db, 'companyContacts', existingLink.id), {
+        designation: roleLabel,
+      });
+      existingLink.designation = roleLabel;
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
+export async function syncMissingCompaniesToContacts(
+  companies: Company[],
+  contacts: Contact[],
+  links: CompanyContactLink[],
+  actor: UserProfile
+): Promise<boolean> {
+  const workingContacts = contacts.map((c) => ({ ...c }));
+  const workingLinks = links.map((l) => ({ ...l }));
+  let anyChanged = false;
+
+  for (const c of companies) {
+    const owners = (c.owners ?? []).filter((o) => o.name.trim());
+    const refs = getCompanyReferences(c).filter((r) => r.name.trim());
+    if (owners.length === 0 && refs.length === 0) continue;
+
+    // Quick in-memory check before doing any write
+    const companyLinks = workingLinks.filter((l) => l.companyId === c.id);
+    const people = [...owners, ...refs];
+    const hasMissing = people.some((p) => {
+      const phoneNorm = normalizePhone(p.phone || '');
+      const nameKey = p.name.trim().toLowerCase();
+      const ct = workingContacts.find(
+        (x) => (phoneNorm.length >= 6 && x.mobileNormalized === phoneNorm) || x.fullName.trim().toLowerCase() === nameKey
+      );
+      if (!ct) return true;
+      return !companyLinks.some((l) => l.contactId === ct.id);
+    });
+
+    if (hasMissing) {
+      const res = await syncCompanyPeopleToContacts(c, actor, workingContacts, workingLinks);
+      if (res) anyChanged = true;
+    }
+  }
+
+  return anyChanged;
 }
 
 export async function deleteCompany(id: string, name: string, actor: UserProfile): Promise<void> {
@@ -540,6 +737,12 @@ export async function listEventRegistrations(eventId: string): Promise<EventRegi
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, `events/${eventId}/registrations`);
   }
+}
+
+export async function listAllEventRegistrations(events: EventRecord[]): Promise<EventRegistration[]> {
+  if (events.length === 0) return [];
+  const lists = await Promise.all(events.map((ev) => listEventRegistrations(ev.id)));
+  return lists.flat();
 }
 
 export async function saveEventRegistration(

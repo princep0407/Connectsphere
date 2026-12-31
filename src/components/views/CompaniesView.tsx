@@ -1,30 +1,38 @@
-import { Building2, Download, ExternalLink, Link2, MapPin, Pencil, Plus, Printer, Search, Trash2, Unlink, X } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Building2, CalendarDays, ExternalLink, Link2, MapPin, Pencil, Plus, Printer, Search, Trash2, Unlink, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   createCompanyContactLink,
   deleteCompany,
   deleteCompanyContactLink,
+  listAllEventRegistrations,
   listCommitments,
   listCompanies,
   listCompanyContactLinks,
   listContacts,
+  listEvents,
   saveCompany,
+  syncMissingCompaniesToContacts,
 } from '../../lib/firestoreService';
-import { exportToCSV, formatDate, formatINR, getCompanyReferences, safeMapsUrl } from '../../lib/format';
+import { exportToCSV, exportToExcel, formatDate, formatINR, getCompanyReferences, normalizePhone, safeMapsUrl } from '../../lib/format';
+import { exportGenericTablePdf } from '../../lib/pdfExport';
 import {
+  type AttendanceStatus,
   type Commitment,
   type Company,
   type CompanyContactLink,
   type CompanyOwner,
   type CompanyReference,
   type Contact,
+  type EventRecord,
+  type EventRegistration,
   FIELD_LIMITS,
   type PaymentMode,
 } from '../../types/models';
 import {
   Button,
   EmptyState,
+  ExportGroup,
   Field,
   Modal,
   SectionHeader,
@@ -60,6 +68,8 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [links, setLinks] = useState<CompanyContactLink[]>([]);
   const [commitments, setCommitments] = useState<Commitment[]>([]);
+  const [events, setEvents] = useState<EventRecord[]>([]);
+  const [registrations, setRegistrations] = useState<EventRegistration[]>([]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
 
@@ -71,28 +81,49 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
   const [linkContactId, setLinkContactId] = useState('');
   const [linkDesignation, setLinkDesignation] = useState('');
   const [linkPrimary, setLinkPrimary] = useState(false);
+  const syncedOnceRef = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [c, ct, lk, cm] = await Promise.all([
+      const [c, ct, lk, cm, ev] = await Promise.all([
         listCompanies(),
         listContacts(),
         listCompanyContactLinks(),
         listCommitments(),
+        listEvents(),
       ]);
+      const regs = await listAllEventRegistrations(ev);
+
+      let finalContacts = ct;
+      let finalLinks = lk;
+      if (canManageDirectoryAndFinance && profile && !syncedOnceRef.current) {
+        syncedOnceRef.current = true;
+        const didSync = await syncMissingCompaniesToContacts(c, ct, lk, profile);
+        if (didSync) {
+          const [ct2, lk2] = await Promise.all([listContacts(), listCompanyContactLinks()]);
+          finalContacts = ct2;
+          finalLinks = lk2;
+        }
+      }
+
       setCompanies(c);
-      setContacts(ct);
-      setLinks(lk);
+      setContacts(finalContacts);
+      setLinks(finalLinks);
       setCommitments(cm);
+      setEvents(ev);
+      setRegistrations(regs);
+
       if (focusId) {
         const hit = c.find((x) => x.id === focusId);
         if (hit) setSelected(hit);
+      } else {
+        setSelected((prev) => (prev ? c.find((x) => x.id === prev.id) ?? null : null));
       }
     } finally {
       setLoading(false);
     }
-  }, [focusId]);
+  }, [canManageDirectoryAndFinance, focusId, profile]);
 
   useEffect(() => {
     void load();
@@ -279,52 +310,69 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
     await load();
   };
 
+  const companyExportHeaders = [
+    'Name',
+    'Category',
+    'Owners',
+    'References',
+    'Registration No',
+    'GST No',
+    'Phone',
+    'Email',
+    'Address',
+    'City',
+    'State',
+    'PIN',
+    'Website',
+    'Google Maps Link',
+    'Linked Contacts',
+    'Notes',
+  ];
+
+  const buildCompanyExportRows = () =>
+    filtered.map((c) => [
+      c.name,
+      c.category,
+      (c.owners ?? [])
+        .filter((o) => o.name || o.phone)
+        .map((o) => [o.name, o.phone].filter(Boolean).join(' - '))
+        .join('; '),
+      getCompanyReferences(c)
+        .map((r) => [r.name, r.phone].filter(Boolean).join(' - '))
+        .join('; '),
+      c.registrationNo || '',
+      c.gstNo || '',
+      c.phone || '',
+      c.email || '',
+      c.address || '',
+      c.city,
+      c.state,
+      c.pincode || '',
+      c.website || '',
+      c.mapLink || '',
+      (linksByCompany.get(c.id) ?? []).length,
+      c.notes || '',
+    ]);
+
   const handleExport = () => {
-    exportToCSV(
-      'connectsphere_companies',
-      [
-        'Name',
-        'Category',
-        'Owners',
-        'References',
-        'Registration No',
-        'GST No',
-        'Phone',
-        'Email',
-        'Address',
-        'City',
-        'State',
-        'PIN',
-        'Website',
-        'Google Maps Link',
-        'Linked Contacts',
-        'Notes',
-      ],
-      filtered.map((c) => [
-        c.name,
-        c.category,
-        (c.owners ?? [])
-          .filter((o) => o.name || o.phone)
-          .map((o) => [o.name, o.phone].filter(Boolean).join(' - '))
-          .join('; '),
-        getCompanyReferences(c)
-          .map((r) => [r.name, r.phone].filter(Boolean).join(' - '))
-          .join('; '),
-        c.registrationNo || '',
-        c.gstNo || '',
-        c.phone || '',
-        c.email || '',
-        c.address || '',
-        c.city,
-        c.state,
-        c.pincode || '',
-        c.website || '',
-        c.mapLink || '',
-        (linksByCompany.get(c.id) ?? []).length,
-        c.notes || '',
-      ])
-    );
+    exportToCSV('connectsphere_companies', companyExportHeaders, buildCompanyExportRows());
     notify(t('exportedSuccess'), 'info');
+  };
+
+  const handleExportExcel = () => {
+    exportToExcel('connectsphere_companies', 'Companies', companyExportHeaders, buildCompanyExportRows());
+    notify(t('excelExportedSuccess'), 'info');
+  };
+
+  const handleExportPdf = () => {
+    exportGenericTablePdf({
+      title: 'Companies Directory',
+      subtitle: `Total Companies: ${filtered.length}`,
+      headers: companyExportHeaders.slice(0, 12),
+      rows: buildCompanyExportRows().map((r) => r.slice(0, 12)),
+      filename: 'connectsphere_companies',
+    });
+    notify(t('pdfExportedSuccess'), 'info');
   };
 
   const modeText = (m?: PaymentMode | string) => {
@@ -345,11 +393,130 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
   const statusColor = (s: Commitment['status']) =>
     s === 'completed' ? 'text-emerald-700' : s === 'partial' ? 'text-indigo-700' : 'text-amber-700';
 
-  const selectedLinks = selected ? linksByCompany.get(selected.id) ?? [] : [];
-  const selectedCommitments = useMemo(
-    () => (selected ? commitments.filter((cm) => cm.companyId === selected.id) : []),
-    [commitments, selected]
+  const attText = (a: AttendanceStatus) => {
+    switch (a) {
+      case 'confirmed': return t('statusConfirmed');
+      case 'attended': return t('statusAttended');
+      case 'cancelled': return t('statusCancelled');
+      default: return t('statusRegistered');
+    }
+  };
+
+  const attColor = (a: AttendanceStatus) => {
+    switch (a) {
+      case 'attended': return 'text-emerald-700 bg-emerald-50 border-emerald-200';
+      case 'confirmed': return 'text-indigo-700 bg-indigo-50 border-indigo-200';
+      case 'cancelled': return 'text-red-700 bg-red-50 border-red-200';
+      default: return 'text-amber-700 bg-amber-50 border-amber-200';
+    }
+  };
+
+  const eventMap = useMemo(() => {
+    const map = new Map<string, EventRecord>();
+    events.forEach((ev) => map.set(ev.id, ev));
+    return map;
+  }, [events]);
+
+  const getCompanyRegs = useCallback(
+    (comp: Company) => {
+      const compLinks = linksByCompany.get(comp.id) ?? [];
+      const linkedContactIds = new Set(compLinks.map((l) => l.contactId));
+      const compNameLower = comp.name.trim().toLowerCase();
+      const peopleNames = new Set(
+        [...(comp.owners ?? []), ...getCompanyReferences(comp)]
+          .map((p) => p.name.trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const peoplePhones = new Set(
+        [...(comp.owners ?? []), ...getCompanyReferences(comp)]
+          .map((p) => normalizePhone(p.phone || ''))
+          .filter((p) => p.length >= 6)
+      );
+
+      return registrations.filter((reg) => {
+        if (reg.companyId === comp.id) return true;
+        if (reg.companyName && reg.companyName.trim().toLowerCase() === compNameLower) return true;
+        if (reg.contactId && linkedContactIds.has(reg.contactId)) return true;
+        if (!reg.companyId && reg.contactName && peopleNames.has(reg.contactName.trim().toLowerCase())) {
+          return true;
+        }
+        const regPhone = normalizePhone(reg.mobile || '');
+        if (!reg.companyId && regPhone.length >= 6 && peoplePhones.has(regPhone)) {
+          return true;
+        }
+        return false;
+      });
+    },
+    [linksByCompany, registrations]
   );
+
+  const getCompanyEventCount = useCallback(
+    (comp: Company) => {
+      const ids = new Set<string>();
+      getCompanyRegs(comp).forEach((r) => ids.add(r.eventId));
+      const compNameLower = comp.name.trim().toLowerCase();
+      commitments.forEach((cm) => {
+        if (
+          cm.eventId &&
+          (cm.companyId === comp.id || (!cm.companyId && cm.companyName?.trim().toLowerCase() === compNameLower))
+        ) {
+          ids.add(cm.eventId);
+        }
+      });
+      return ids.size;
+    },
+    [commitments, getCompanyRegs]
+  );
+
+  const selectedLinks = selected ? linksByCompany.get(selected.id) ?? [] : [];
+  const selectedCommitments = useMemo(() => {
+    if (!selected) return [];
+    const compNameLower = selected.name.trim().toLowerCase();
+    return commitments.filter(
+      (cm) =>
+        cm.companyId === selected.id ||
+        (!cm.companyId && cm.companyName?.trim().toLowerCase() === compNameLower)
+    );
+  }, [commitments, selected]);
+
+  const selectedEventInvites = useMemo(() => {
+    if (!selected) return [];
+    const regRows = getCompanyRegs(selected).map((reg) => ({
+      key: `reg_${reg.id}`,
+      eventId: reg.eventId,
+      event: eventMap.get(reg.eventId),
+      fallbackEventName: '',
+      personName: reg.contactName || '—',
+      mobile: reg.mobile || '',
+      roleLabel: reg.roleTag || t('participants'),
+      statusLabel: attText(reg.attendanceStatus),
+      statusClass: attColor(reg.attendanceStatus),
+      notes: reg.notes || '—',
+    }));
+
+    const regEventIds = new Set(regRows.map((r) => r.eventId));
+    const sevaEventRows = selectedCommitments
+      .filter((cm) => cm.eventId && !regEventIds.has(cm.eventId))
+      .map((cm) => ({
+        key: `cmt_${cm.id}`,
+        eventId: cm.eventId as string,
+        event: eventMap.get(cm.eventId as string),
+        fallbackEventName: cm.eventName || '',
+        personName: cm.contactName || selected.owners?.[0]?.name || selected.name,
+        mobile: '',
+        roleLabel: `${t('roleFilterSeva')} · ${cm.title}`,
+        statusLabel: t('filterParticipated'),
+        statusClass: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+        notes: cm.notes || '—',
+      }));
+
+    return [...regRows, ...sevaEventRows];
+  }, [attText, eventMap, getCompanyRegs, selected, selectedCommitments, t]);
+
+  const selectedUniqueEventCount = useMemo(() => {
+    return selected ? getCompanyEventCount(selected) : 0;
+  }, [getCompanyEventCount, selected]);
+
   const selectedSevaTotals = useMemo(
     () =>
       selectedCommitments.reduce(
@@ -380,10 +547,13 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
         subtitle={t('companiesSubtitle')}
         actions={
           <>
-            <Button variant="secondary" size="sm" onClick={handleExport} disabled={filtered.length === 0}>
-              <Download className="h-3.5 w-3.5" />
-              {t('exportCsv')}
-            </Button>
+            <ExportGroup
+              label={t('exportLabel')}
+              onCsv={handleExport}
+              onExcel={handleExportExcel}
+              onPdf={handleExportPdf}
+              disabled={filtered.length === 0}
+            />
             <Button variant="secondary" size="sm" onClick={() => window.print()}>
               <Printer className="h-3.5 w-3.5" />
               {t('print')}
@@ -453,6 +623,7 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
                 <th className="px-4 py-2.5">{t('category')}</th>
                 <th className="px-4 py-2.5">{t('city')}</th>
                 <th className="px-4 py-2.5">{t('phone')}</th>
+                <th className="px-4 py-2.5 text-right">{t('eventsInvited')}</th>
                 <th className="px-4 py-2.5 text-right">{t('linkedContacts')}</th>
                 <th className="px-4 py-2.5 text-right no-print">{t('actions')}</th>
               </tr>
@@ -460,6 +631,7 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
             <tbody className="divide-y divide-slate-100">
               {filtered.map((c) => {
                 const count = (linksByCompany.get(c.id) ?? []).length;
+                const eventInviteCount = getCompanyEventCount(c);
                 const ownerList = c.owners ?? [];
                 const firstOwner = ownerList[0];
                 const refList = getCompanyReferences(c);
@@ -513,6 +685,9 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
                     </td>
                     <td className="px-4 py-2.5 text-xs text-slate-700 font-mono font-tabular whitespace-nowrap">
                       {c.phone || '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-xs text-indigo-700 font-mono font-tabular font-medium">
+                      {eventInviteCount}
                     </td>
                     <td className="px-4 py-2.5 text-right text-xs text-slate-700 font-mono font-tabular">
                       {count}
@@ -812,13 +987,13 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
         </form>
       </Modal>
 
-      {/* Company Detail & Linked Contacts Modal */}
+      {/* Company Detail, Event Invitations, Seva & Linked Contacts Modal */}
       <Modal
         open={Boolean(selected)}
         title={selected?.name || ''}
         subtitle={selected ? [selected.category, selected.city, selected.state].filter(Boolean).join(' · ') : ''}
         onClose={() => setSelected(null)}
-        maxWidth="max-w-3xl"
+        maxWidth="max-w-4xl"
         footer={
           <>
             {selected && canManageDirectoryAndFinance && (
@@ -835,6 +1010,34 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
       >
         {selected && (
           <div className="space-y-6">
+            {/* At-a-Glance Summary Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 border border-slate-200 rounded-lg bg-slate-50/70 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+              <div className="p-3">
+                <div className="text-[11px] text-slate-500">{t('eventsInvited')}</div>
+                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-indigo-700">
+                  {selectedUniqueEventCount}
+                </div>
+              </div>
+              <div className="p-3">
+                <div className="text-[11px] text-slate-500">{t('sevaRecordsCount')}</div>
+                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-slate-900">
+                  {selectedCommitments.length}
+                </div>
+              </div>
+              <div className="p-3">
+                <div className="text-[11px] text-slate-500">{t('committedAmount')}</div>
+                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-emerald-700">
+                  {formatINR(selectedSevaTotals.committed)}
+                </div>
+              </div>
+              <div className="p-3">
+                <div className="text-[11px] text-slate-500">{t('balanceAmount')}</div>
+                <div className="mt-0.5 text-base font-semibold font-mono font-tabular text-amber-700">
+                  {formatINR(selectedSevaTotals.balance)}
+                </div>
+              </div>
+            </div>
+
             <div className="grid sm:grid-cols-2 gap-4 text-sm">
               <div>
                 <div className="text-xs text-slate-500">{t('phone')}</div>
@@ -931,6 +1134,74 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
                   </>
                 );
               })()}
+            </div>
+
+            {/* Event Invitations & Participation History */}
+            <div className="border-t border-slate-200 pt-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <CalendarDays className="h-4 w-4 text-indigo-700" />
+                  {t('companyEventsHistory')} ({selectedEventInvites.length})
+                </h3>
+              </div>
+
+              {selectedEventInvites.length === 0 ? (
+                <p className="text-xs text-slate-500">{t('noEventInvites')}</p>
+              ) : (
+                <div className="rounded-md border border-slate-200 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/70 text-left font-medium text-slate-500">
+                        <th className="px-3 py-2">{t('eventName')}</th>
+                        <th className="px-3 py-2">{t('location')}</th>
+                        <th className="px-3 py-2">{t('invitedPerson')}</th>
+                        <th className="px-3 py-2">{t('invitedAs')}</th>
+                        <th className="px-3 py-2">{t('attendance')}</th>
+                        <th className="px-3 py-2">{t('notes')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {selectedEventInvites.map((row) => {
+                        const evYear = row.event
+                          ? row.event.year || (row.event.startDate ? row.event.startDate.slice(0, 4) : '')
+                          : '';
+                        return (
+                          <tr key={row.key} className="hover:bg-slate-50">
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <div className="font-medium text-slate-900">
+                                {row.event?.name || row.fallbackEventName || '—'}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-500">
+                                {[evYear, row.event?.startDate ? formatDate(row.event.startDate) : '']
+                                  .filter(Boolean)
+                                  .join(' · ') || '—'}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-slate-600">{row.event?.location || '—'}</td>
+                            <td className="px-3 py-2">
+                              <div className="font-medium text-slate-800">{row.personName}</div>
+                              {row.mobile && (
+                                <div className="text-[10px] font-mono text-slate-500">{row.mobile}</div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-indigo-700 font-medium whitespace-nowrap">
+                              {row.roleLabel}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <span className={`inline-block rounded border px-2 py-0.5 text-[11px] font-medium ${row.statusClass}`}>
+                                {row.statusLabel}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-slate-600 max-w-[200px] truncate">
+                              {row.notes}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* Company Seva & Event History */}

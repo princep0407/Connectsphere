@@ -1,5 +1,5 @@
-import { AlertTriangle, Download, Link2, Pencil, Plus, Printer, Search, Trash2, Unlink, Users } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Link2, Pencil, Plus, Printer, Search, Trash2, Unlink, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   createCompanyContactLink,
@@ -9,8 +9,10 @@ import {
   listCompanyContactLinks,
   listContacts,
   saveContact,
+  syncMissingCompaniesToContacts,
 } from '../../lib/firestoreService';
-import { exportToCSV, normalizeEmail, normalizePhone } from '../../lib/format';
+import { exportToCSV, exportToExcel, normalizeEmail, normalizePhone } from '../../lib/format';
+import { exportGenericTablePdf } from '../../lib/pdfExport';
 import {
   type Company,
   type CompanyContactLink,
@@ -20,6 +22,7 @@ import {
 import {
   Button,
   EmptyState,
+  ExportGroup,
   Field,
   Modal,
   SectionHeader,
@@ -57,6 +60,7 @@ export function ContactsView({ focusId }: { focusId?: string }) {
   const [linkCompanyId, setLinkCompanyId] = useState('');
   const [linkDesignation, setLinkDesignation] = useState('');
   const [linkPrimary, setLinkPrimary] = useState(false);
+  const syncedOnceRef = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -66,6 +70,21 @@ export function ContactsView({ focusId }: { focusId?: string }) {
         listCompanies(),
         listCompanyContactLinks(),
       ]);
+      if (canManageDirectoryAndFinance && profile && !syncedOnceRef.current) {
+        syncedOnceRef.current = true;
+        const didSync = await syncMissingCompaniesToContacts(c, ct, lk, profile);
+        if (didSync) {
+          const [ct2, lk2] = await Promise.all([listContacts(), listCompanyContactLinks()]);
+          setContacts(ct2);
+          setCompanies(c);
+          setLinks(lk2);
+          if (focusId) {
+            const hit = ct2.find((x) => x.id === focusId);
+            if (hit) setSelected(hit);
+          }
+          return;
+        }
+      }
       setContacts(ct);
       setCompanies(c);
       setLinks(lk);
@@ -76,7 +95,7 @@ export function ContactsView({ focusId }: { focusId?: string }) {
     } finally {
       setLoading(false);
     }
-  }, [focusId]);
+  }, [canManageDirectoryAndFinance, focusId, profile]);
 
   useEffect(() => {
     void load();
@@ -197,23 +216,39 @@ export function ContactsView({ focusId }: { focusId?: string }) {
     await load();
   };
 
+  const contactExportHeaders = ['Full Name', 'Mobile', 'Alternate Phone', 'Email', 'City', 'State', 'Address', 'Linked Companies', 'Notes'];
+  const buildContactExportRows = () =>
+    filtered.map((ct) => [
+      ct.fullName,
+      ct.mobile,
+      ct.altPhone || '',
+      ct.email || '',
+      ct.city || '',
+      ct.state || '',
+      ct.address || '',
+      (linksByContact.get(ct.id) ?? []).map((l) => l.companyName).join('; '),
+      ct.notes || '',
+    ]);
+
   const handleExport = () => {
-    exportToCSV(
-      'connectsphere_contacts',
-      ['Full Name', 'Mobile', 'Alternate Phone', 'Email', 'City', 'State', 'Address', 'Linked Companies', 'Notes'],
-      filtered.map((ct) => [
-        ct.fullName,
-        ct.mobile,
-        ct.altPhone || '',
-        ct.email || '',
-        ct.city || '',
-        ct.state || '',
-        ct.address || '',
-        (linksByContact.get(ct.id) ?? []).map((l) => l.companyName).join('; '),
-        ct.notes || '',
-      ])
-    );
+    exportToCSV('connectsphere_contacts', contactExportHeaders, buildContactExportRows());
     notify(t('exportedSuccess'), 'info');
+  };
+
+  const handleExportExcel = () => {
+    exportToExcel('connectsphere_contacts', 'Contacts', contactExportHeaders, buildContactExportRows());
+    notify(t('excelExportedSuccess'), 'info');
+  };
+
+  const handleExportPdf = () => {
+    exportGenericTablePdf({
+      title: 'Contacts Directory',
+      subtitle: `Total Contacts: ${filtered.length}`,
+      headers: contactExportHeaders,
+      rows: buildContactExportRows(),
+      filename: 'connectsphere_contacts',
+    });
+    notify(t('pdfExportedSuccess'), 'info');
   };
 
   const selectedLinks = selected ? linksByContact.get(selected.id) ?? [] : [];
@@ -225,10 +260,13 @@ export function ContactsView({ focusId }: { focusId?: string }) {
         subtitle={t('contactsSubtitle')}
         actions={
           <>
-            <Button variant="secondary" size="sm" onClick={handleExport} disabled={filtered.length === 0}>
-              <Download className="h-3.5 w-3.5" />
-              {t('exportCsv')}
-            </Button>
+            <ExportGroup
+              label={t('exportLabel')}
+              onCsv={handleExport}
+              onExcel={handleExportExcel}
+              onPdf={handleExportPdf}
+              disabled={filtered.length === 0}
+            />
             <Button variant="secondary" size="sm" onClick={() => window.print()}>
               <Printer className="h-3.5 w-3.5" />
               {t('print')}

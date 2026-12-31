@@ -1,4 +1,4 @@
-import { Download, IndianRupee, Pencil, Plus, Printer, Search, Trash2, Wallet, X } from 'lucide-react';
+import { IndianRupee, Pencil, Plus, Printer, Search, Trash2, Wallet, X } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -12,7 +12,8 @@ import {
   recordPayment,
   saveCommitment,
 } from '../../lib/firestoreService';
-import { exportToCSV, formatDate, formatINR, getCompanyReferences, todayISO } from '../../lib/format';
+import { exportToCSV, exportToExcel, formatDate, formatINR, getCompanyReferences, todayISO } from '../../lib/format';
+import { exportGenericTablePdf, pdfINR } from '../../lib/pdfExport';
 import type {
   Commitment,
   CommitmentStatus,
@@ -25,6 +26,7 @@ import type {
 import {
   Button,
   EmptyState,
+  ExportGroup,
   Field,
   Modal,
   SectionHeader,
@@ -338,10 +340,9 @@ export function FinanceView({ focusId }: { focusId?: string }) {
         subtitle={t('financeSubtitle')}
         actions={
           <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
+            <ExportGroup
+              label={t('exportLabel')}
+              onCsv={() => {
                 exportToCSV(
                   'connectsphere_seva',
                   ['Title', 'Category', 'Company', 'Contact', 'Event', 'Sankalp (INR)', 'Deposit (INR)', 'Pending (INR)', 'Mode', 'Receiver Name', 'Status', 'Due Date', 'Payments'],
@@ -363,11 +364,51 @@ export function FinanceView({ focusId }: { focusId?: string }) {
                 );
                 notify(t('exportedSuccess'), 'info');
               }}
+              onExcel={() => {
+                exportToExcel(
+                  'connectsphere_seva',
+                  'Seva & Finance',
+                  ['Title', 'Category', 'Company', 'Contact', 'Event', 'Sankalp (INR)', 'Deposit (INR)', 'Pending (INR)', 'Mode', 'Receiver Name', 'Status', 'Due Date', 'Payments'],
+                  filtered.map((cm) => [
+                    cm.title,
+                    cm.category || '',
+                    cm.companyName || '',
+                    cm.contactName || '',
+                    cm.eventName || '',
+                    cm.committedAmount,
+                    cm.receivedAmount,
+                    cm.balanceAmount,
+                    modeText(cm.lastPaymentMode),
+                    cm.receiverName || '',
+                    cm.status,
+                    cm.dueDate || '',
+                    cm.paymentCount,
+                  ])
+                );
+                notify(t('excelExportedSuccess'), 'info');
+              }}
+              onPdf={() => {
+                exportGenericTablePdf({
+                  title: 'Seva & Financial Commitments',
+                  subtitle: `Total Records: ${filtered.length}`,
+                  headers: ['Event', 'Company / Contact', 'Seva Purpose', 'Sankalp', 'Deposit', 'Pending', 'Mode', 'Receiver', 'Status'],
+                  rows: filtered.map((cm) => [
+                    cm.eventName || '',
+                    [cm.companyName, cm.contactName].filter(Boolean).join(' | '),
+                    cm.title,
+                    pdfINR(cm.committedAmount),
+                    pdfINR(cm.receivedAmount),
+                    pdfINR(cm.balanceAmount),
+                    modeText(cm.lastPaymentMode),
+                    cm.receiverName || '',
+                    cm.status,
+                  ]),
+                  filename: 'connectsphere_seva',
+                });
+                notify(t('pdfExportedSuccess'), 'info');
+              }}
               disabled={filtered.length === 0}
-            >
-              <Download className="h-3.5 w-3.5" />
-              {t('exportCsv')}
-            </Button>
+            />
             <Button variant="secondary" size="sm" onClick={() => window.print()}>
               <Printer className="h-3.5 w-3.5" />
               {t('print')}

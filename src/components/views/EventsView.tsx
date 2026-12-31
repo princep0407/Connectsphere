@@ -13,6 +13,7 @@ import { useApp } from '../../context/AppContext';
 import {
   deleteEvent,
   deleteEventRegistration,
+  listAllEventRegistrations,
   listCommitments,
   listCompanies,
   listContacts,
@@ -21,7 +22,8 @@ import {
   saveEvent,
   saveEventRegistration,
 } from '../../lib/firestoreService';
-import { exportToCSV, formatDate, formatINR, formatNumberIN, todayISO } from '../../lib/format';
+import { exportToCSV, exportToExcel, formatDate, formatINR, formatNumberIN, todayISO } from '../../lib/format';
+import { exportGenericTablePdf } from '../../lib/pdfExport';
 import type {
   AttendanceStatus,
   Commitment,
@@ -35,6 +37,7 @@ import type {
 import {
   Button,
   EmptyState,
+  ExportGroup,
   Field,
   Modal,
   SectionHeader,
@@ -63,7 +66,7 @@ const EMPTY_REG = {
   companyId: '',
   companyName: '',
   mobile: '',
-  roleTag: '',
+  roleTag: 'Invitee',
   attendanceStatus: 'registered' as AttendanceStatus,
   notes: '',
 };
@@ -75,6 +78,7 @@ export function EventsView({ focusId }: { focusId?: string }) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [commitments, setCommitments] = useState<Commitment[]>([]);
+  const [allRegs, setAllRegs] = useState<EventRegistration[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | EventStatus>('all');
 
@@ -86,6 +90,7 @@ export function EventsView({ focusId }: { focusId?: string }) {
   const [regs, setRegs] = useState<EventRegistration[]>([]);
   const [regsLoading, setRegsLoading] = useState(false);
   const [regSearch, setRegSearch] = useState('');
+  const [regFilterMode, setRegFilterMode] = useState<'all' | 'participated' | 'invited' | 'yajman'>('all');
   const [regModal, setRegModal] = useState(false);
   const [regForm, setRegForm] = useState(EMPTY_REG);
 
@@ -98,10 +103,12 @@ export function EventsView({ focusId }: { focusId?: string }) {
         listCompanies(),
         listCommitments(),
       ]);
+      const regsList = await listAllEventRegistrations(ev);
       setEvents(ev);
       setContacts(ct);
       setCompanies(cp);
       setCommitments(cm);
+      setAllRegs(regsList);
       if (focusId) {
         const hit = ev.find((x) => x.id === focusId);
         if (hit) setActiveEvent(hit);
@@ -130,26 +137,92 @@ export function EventsView({ focusId }: { focusId?: string }) {
     }
   }, [activeEvent, loadRegs]);
 
+  const regsByEvent = useMemo(() => {
+    const map = new Map<string, EventRegistration[]>();
+    for (const r of allRegs) {
+      const arr = map.get(r.eventId) ?? [];
+      arr.push(r);
+      map.set(r.eventId, arr);
+    }
+    return map;
+  }, [allRegs]);
+
+  const commitmentsByEvent = useMemo(() => {
+    const map = new Map<string, Commitment[]>();
+    for (const cm of commitments) {
+      if (!cm.eventId) continue;
+      const arr = map.get(cm.eventId) ?? [];
+      arr.push(cm);
+      map.set(cm.eventId, arr);
+    }
+    return map;
+  }, [commitments]);
+
+  const getEventParticipantLabels = useCallback(
+    (eventId: string) => {
+      const evRegs = regsByEvent.get(eventId) ?? [];
+      const evCmts = commitmentsByEvent.get(eventId) ?? [];
+      const sortedRegs = [...evRegs].sort((a, b) => {
+        const score = (s: AttendanceStatus) => (s === 'attended' ? 0 : s === 'confirmed' ? 1 : 2);
+        return score(a.attendanceStatus) - score(b.attendanceStatus);
+      });
+      const seen = new Set<string>();
+      const labels: string[] = [];
+      for (const r of sortedRegs) {
+        if (r.attendanceStatus === 'cancelled') continue;
+        const label = [r.contactName, r.companyName ? `(${r.companyName})` : ''].filter(Boolean).join(' ');
+        const key = label.toLowerCase();
+        if (label && !seen.has(key)) {
+          seen.add(key);
+          labels.push(label);
+        }
+      }
+      for (const cm of evCmts) {
+        const label = [cm.contactName || cm.companyName, cm.contactName && cm.companyName ? `(${cm.companyName})` : '']
+          .filter(Boolean)
+          .join(' ');
+        const key = label.toLowerCase();
+        if (label && !seen.has(key)) {
+          seen.add(key);
+          labels.push(label);
+        }
+      }
+      return labels;
+    },
+    [commitmentsByEvent, regsByEvent]
+  );
+
   const filteredEvents = useMemo(() => {
     const q = search.trim().toLowerCase();
     return events.filter((ev) => {
       if (statusFilter !== 'all' && ev.status !== statusFilter) return false;
       if (!q) return true;
-      return [ev.name, ev.year, ev.location, ev.description, ev.remark, ev.startDate]
+      const participantLabels = getEventParticipantLabels(ev.id);
+      return [ev.name, ev.year, ev.location, ev.description, ev.remark, ev.startDate, ...participantLabels]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q));
     });
-  }, [events, search, statusFilter]);
+  }, [events, getEventParticipantLabels, search, statusFilter]);
 
   const filteredRegs = useMemo(() => {
     const q = regSearch.trim().toLowerCase();
-    if (!q) return regs;
-    return regs.filter((r) =>
-      [r.contactName, r.companyName, r.mobile, r.roleTag, r.attendanceStatus]
+    return regs.filter((r) => {
+      if (regFilterMode === 'participated' && r.attendanceStatus !== 'attended') return false;
+      if (regFilterMode === 'invited') {
+        const rt = (r.roleTag ?? '').toLowerCase();
+        const isInv = rt.includes('invite') || rt.includes('guest') || rt.includes('આમંત્રિત') || r.attendanceStatus === 'registered' || r.attendanceStatus === 'confirmed';
+        if (!isInv) return false;
+      }
+      if (regFilterMode === 'yajman') {
+        const rt = (r.roleTag ?? '').toLowerCase();
+        if (!rt.includes('yajman') && !rt.includes('યજમાન')) return false;
+      }
+      if (!q) return true;
+      return [r.contactName, r.companyName, r.mobile, r.roleTag, r.attendanceStatus]
         .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q))
-    );
-  }, [regs, regSearch]);
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [regFilterMode, regSearch, regs]);
 
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -303,49 +376,78 @@ export function EventsView({ focusId }: { focusId?: string }) {
     const yajmanRegs = regs.filter((r) => isYajmanRole(r.roleTag));
     const inviteeRegs = regs.filter((r) => isInviteeRole(r.roleTag));
 
+    const allExportHeaders = [
+      'Event',
+      'Year',
+      'Category / Role',
+      'Name',
+      'Company',
+      'Mobile',
+      'Seva Title',
+      'Sankalp (INR)',
+      'Deposit (INR)',
+      'Pending (INR)',
+      'Mode',
+      'Receiver / Attendance',
+      'Notes / Status',
+    ];
+
+    const buildAllExportRows = (): (string | number)[][] => [
+      ...regs.map((r) => [
+        activeEvent.name,
+        evYear,
+        isYajmanRole(r.roleTag)
+          ? 'Yajman'
+          : isInviteeRole(r.roleTag)
+          ? 'Invitee'
+          : r.roleTag || 'Participant',
+        r.contactName,
+        r.companyName || '',
+        r.mobile || '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        r.attendanceStatus,
+        r.notes || '',
+      ]),
+      ...eventCommitments.map((cm) => [
+        activeEvent.name,
+        evYear,
+        'Seva Donor',
+        cm.contactName || '',
+        cm.companyName || '',
+        '',
+        cm.title,
+        cm.committedAmount,
+        cm.receivedAmount,
+        cm.balanceAmount,
+        modeText(cm.lastPaymentMode),
+        cm.receiverName || '',
+        cm.status,
+      ]),
+    ];
+
     const handleExportAll = () => {
-      const rows: (string | number)[][] = [
-        ...regs.map((r) => [
-          activeEvent.name,
-          evYear,
-          isYajmanRole(r.roleTag)
-            ? 'Yajman'
-            : isInviteeRole(r.roleTag)
-            ? 'Invitee'
-            : r.roleTag || 'Participant',
-          r.contactName,
-          r.companyName || '',
-          r.mobile || '',
-          '',
-          '',
-          '',
-          '',
-          '',
-          r.attendanceStatus,
-          r.notes || '',
-        ]),
-        ...eventCommitments.map((cm) => [
-          activeEvent.name,
-          evYear,
-          'Seva Donor',
-          cm.contactName || '',
-          cm.companyName || '',
-          '',
-          cm.title,
-          cm.committedAmount,
-          cm.receivedAmount,
-          cm.balanceAmount,
-          modeText(cm.lastPaymentMode),
-          cm.receiverName || '',
-          cm.status,
-        ]),
-      ];
-      exportToCSV(
-        `event_${evSlug}_${evYear || 'all'}_complete`,
-        ['Event', 'Year', 'Category / Role', 'Name', 'Company', 'Mobile', 'Seva Title', 'Sankalp (INR)', 'Deposit (INR)', 'Pending (INR)', 'Mode', 'Receiver / Attendance', 'Notes / Status'],
-        rows
-      );
+      exportToCSV(`event_${evSlug}_${evYear || 'all'}_complete`, allExportHeaders, buildAllExportRows());
       notify(t('exportedSuccess'), 'info');
+    };
+
+    const handleExportAllExcel = () => {
+      exportToExcel(`event_${evSlug}_${evYear || 'all'}_complete`, activeEvent.name, allExportHeaders, buildAllExportRows());
+      notify(t('excelExportedSuccess'), 'info');
+    };
+
+    const handleExportAllPdf = () => {
+      exportGenericTablePdf({
+        title: `${activeEvent.name} - Participants & Seva`,
+        subtitle: [evYear ? `Year: ${evYear}` : '', activeEvent.location].filter(Boolean).join(' | '),
+        headers: allExportHeaders,
+        rows: buildAllExportRows(),
+        filename: `event_${evSlug}_${evYear || 'all'}_complete`,
+      });
+      notify(t('pdfExportedSuccess'), 'info');
     };
 
     const handleExportSeva = () => {
@@ -463,16 +565,14 @@ export function EventsView({ focusId }: { focusId?: string }) {
 
         {/* Event-wise Export Bar */}
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 no-print">
-          <span className="text-xs font-medium text-slate-500 mr-1">{t('exportCsv')}:</span>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleExportAll}
+          <ExportGroup
+            label={t('exportAllList')}
+            count={regs.length + eventCommitments.length}
+            onCsv={handleExportAll}
+            onExcel={handleExportAllExcel}
+            onPdf={handleExportAllPdf}
             disabled={regs.length === 0 && eventCommitments.length === 0}
-          >
-            <Download className="h-3.5 w-3.5" />
-            {t('exportAllList')} ({regs.length + eventCommitments.length})
-          </Button>
+          />
           <Button
             variant="secondary"
             size="sm"
@@ -502,7 +602,7 @@ export function EventsView({ focusId }: { focusId?: string }) {
           </Button>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center no-print">
+        <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center no-print">
           <div className="relative flex-1 max-w-md">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
             <TextInput
@@ -512,7 +612,28 @@ export function EventsView({ focusId }: { focusId?: string }) {
               className="pl-9"
             />
           </div>
-          <div className="text-xs text-slate-500 font-mono font-tabular sm:ml-auto">
+          <div className="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5 text-xs overflow-x-auto">
+            {(
+              [
+                { id: 'all', label: t('all') },
+                { id: 'participated', label: t('filterParticipated') },
+                { id: 'invited', label: t('filterInvited') },
+                { id: 'yajman', label: t('roleFilterYajman') },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setRegFilterMode(opt.id)}
+                className={`px-2.5 py-1.5 rounded font-medium cursor-pointer whitespace-nowrap shrink-0 ${
+                  regFilterMode === opt.id ? 'bg-indigo-700 text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="text-xs text-slate-500 font-mono font-tabular lg:ml-auto">
             {filteredRegs.length} {t('participants')}
           </div>
         </div>
@@ -786,32 +907,76 @@ export function EventsView({ focusId }: { focusId?: string }) {
         subtitle={t('eventsSubtitle')}
         actions={
           <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
+            <ExportGroup
+              label={t('exportLabel')}
+              onCsv={() => {
                 exportToCSV(
                   'connectsphere_events',
-                  ['Event Name', 'Year', 'Start Date', 'End Date', 'Location', 'Status', 'Participants', 'Description', 'Remark'],
-                  filteredEvents.map((ev) => [
-                    ev.name,
-                    activeEventYear(ev),
-                    ev.startDate,
-                    ev.endDate || '',
-                    ev.location,
-                    ev.status,
-                    ev.registrationCount,
-                    ev.description || '',
-                    ev.remark || '',
-                  ])
+                  ['Event Name', 'Year', 'Start Date', 'End Date', 'Location', 'Status', 'Total Participants', 'Who Participated / Invited Names', 'Description', 'Remark'],
+                  filteredEvents.map((ev) => {
+                    const labels = getEventParticipantLabels(ev.id);
+                    return [
+                      ev.name,
+                      activeEventYear(ev),
+                      ev.startDate,
+                      ev.endDate || '',
+                      ev.location,
+                      ev.status,
+                      Math.max(labels.length, ev.registrationCount),
+                      labels.join('; '),
+                      ev.description || '',
+                      ev.remark || '',
+                    ];
+                  })
                 );
                 notify(t('exportedSuccess'), 'info');
               }}
+              onExcel={() => {
+                exportToExcel(
+                  'connectsphere_events',
+                  'Events',
+                  ['Event Name', 'Year', 'Start Date', 'End Date', 'Location', 'Status', 'Total Participants', 'Who Participated / Invited Names', 'Description', 'Remark'],
+                  filteredEvents.map((ev) => {
+                    const labels = getEventParticipantLabels(ev.id);
+                    return [
+                      ev.name,
+                      activeEventYear(ev),
+                      ev.startDate,
+                      ev.endDate || '',
+                      ev.location,
+                      ev.status,
+                      Math.max(labels.length, ev.registrationCount),
+                      labels.join('; '),
+                      ev.description || '',
+                      ev.remark || '',
+                    ];
+                  })
+                );
+                notify(t('excelExportedSuccess'), 'info');
+              }}
+              onPdf={() => {
+                exportGenericTablePdf({
+                  title: 'Events Directory',
+                  subtitle: `Total Events: ${filteredEvents.length}`,
+                  headers: ['Event Name', 'Year', 'Start Date', 'Location', 'Who Participated', 'Status', 'Count'],
+                  rows: filteredEvents.map((ev) => {
+                    const labels = getEventParticipantLabels(ev.id);
+                    return [
+                      ev.name,
+                      activeEventYear(ev),
+                      formatDate(ev.startDate),
+                      ev.location,
+                      labels.join(', '),
+                      ev.status,
+                      Math.max(labels.length, ev.registrationCount),
+                    ];
+                  }),
+                  filename: 'connectsphere_events',
+                });
+                notify(t('pdfExportedSuccess'), 'info');
+              }}
               disabled={filteredEvents.length === 0}
-            >
-              <Download className="h-3.5 w-3.5" />
-              {t('exportCsv')}
-            </Button>
+            />
             {canManageEventsAndLists && (
               <Button
                 variant="primary"
@@ -887,13 +1052,17 @@ export function EventsView({ focusId }: { focusId?: string }) {
                 <th className="px-4 py-2.5">{t('eventYear')}</th>
                 <th className="px-4 py-2.5">{t('startDate')}</th>
                 <th className="px-4 py-2.5">{t('location')}</th>
+                <th className="px-4 py-2.5">{t('whoParticipated')}</th>
                 <th className="px-4 py-2.5">{t('status')}</th>
                 <th className="px-4 py-2.5 text-right">{t('participants')}</th>
                 <th className="px-4 py-2.5 text-right">{t('actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredEvents.map((ev) => (
+              {filteredEvents.map((ev) => {
+                const labels = getEventParticipantLabels(ev.id);
+                const previewNames = labels.slice(0, 3).join(', ');
+                return (
                 <tr
                   key={ev.id}
                   onClick={() => setActiveEvent(ev)}
@@ -912,11 +1081,23 @@ export function EventsView({ focusId }: { focusId?: string }) {
                     {formatDate(ev.startDate)}
                   </td>
                   <td className="px-4 py-2.5 text-xs text-slate-600">{ev.location || '—'}</td>
+                  <td className="px-4 py-2.5 text-xs text-slate-700 max-w-[280px]">
+                    {labels.length === 0 ? (
+                      <span className="text-slate-400">—</span>
+                    ) : (
+                      <div className="truncate">
+                        {previewNames}
+                        {labels.length > 3 && (
+                          <span className="ml-1 text-indigo-700 font-medium">+{labels.length - 3}</span>
+                        )}
+                      </div>
+                    )}
+                  </td>
                   <td className={`px-4 py-2.5 text-xs font-medium ${statusColor(ev.status)}`}>
                     {statusText(ev.status)}
                   </td>
                   <td className="px-4 py-2.5 text-right text-xs font-mono font-tabular text-slate-700">
-                    {formatNumberIN(ev.registrationCount)}
+                    {formatNumberIN(Math.max(labels.length, ev.registrationCount))}
                   </td>
                   <td
                     className="px-4 py-2.5 text-right whitespace-nowrap"
@@ -959,7 +1140,8 @@ export function EventsView({ focusId }: { focusId?: string }) {
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

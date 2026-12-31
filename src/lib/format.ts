@@ -1,4 +1,5 @@
 import type { Timestamp } from 'firebase/firestore';
+import * as XLSX from 'xlsx';
 
 const inrFormatter = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -111,6 +112,69 @@ export function exportToCSV(
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+export interface ExcelSheetSpec {
+  name: string;
+  headers: string[];
+  rows: (string | number | boolean | null | undefined)[][];
+}
+
+function sanitizeExcelCell(cell: string | number | boolean | null | undefined): string | number | boolean {
+  if (cell === null || cell === undefined) return '';
+  if (typeof cell === 'number' || typeof cell === 'boolean') return cell;
+  const str = String(cell);
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
+/**
+ * Exports a single or multi-sheet formatted Excel (.xlsx) workbook with auto-fitted column widths.
+ */
+export function exportWorkbookToExcel(filename: string, sheets: ExcelSheetSpec[]): void {
+  const wb = XLSX.utils.book_new();
+  const usedNames = new Set<string>();
+
+  sheets.forEach((sheet, index) => {
+    const baseName = (sheet.name || `Sheet${index + 1}`)
+      .replace(/[\\/?*[\]:]/g, ' ')
+      .trim()
+      .slice(0, 28) || `Sheet${index + 1}`;
+    let finalName = baseName;
+    let suffix = 2;
+    while (usedNames.has(finalName.toLowerCase())) {
+      finalName = `${baseName.slice(0, 24)}_${suffix}`;
+      suffix += 1;
+    }
+    usedNames.add(finalName.toLowerCase());
+
+    const aoa = [
+      sheet.headers,
+      ...sheet.rows.map((row) => row.map(sanitizeExcelCell)),
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = sheet.headers.map((header, colIdx) => {
+      let maxLen = header.length;
+      for (const row of aoa.slice(1, 200)) {
+        const val = row[colIdx];
+        const len = val !== undefined && val !== null ? String(val).length : 0;
+        if (len > maxLen) maxLen = len;
+      }
+      return { wch: Math.min(Math.max(maxLen + 3, 10), 48) };
+    });
+    XLSX.utils.book_append_sheet(wb, ws, finalName);
+  });
+
+  const cleanName = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`;
+  XLSX.writeFile(wb, cleanName);
+}
+
+export function exportToExcel(
+  filename: string,
+  sheetName: string,
+  headers: string[],
+  rows: (string | number | boolean | null | undefined)[][]
+): void {
+  exportWorkbookToExcel(filename, [{ name: sheetName, headers, rows }]);
 }
 
 /**

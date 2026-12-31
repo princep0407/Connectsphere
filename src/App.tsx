@@ -60,7 +60,7 @@ function ConnectSphereApp() {
       {section === 'lists' && <DynamicListsView focusId={focusId} />}
       {section === 'finance' && <FinanceView focusId={focusId} />}
       {section === 'archive' && <LegacyArchiveView />}
-      {section === 'reports' && <ReportsView />}
+      {section === 'reports' && <ReportsView onNavigate={handleNavigate} />}
       {section === 'users' && <UsersView />}
 
       <QuickSearchModal
