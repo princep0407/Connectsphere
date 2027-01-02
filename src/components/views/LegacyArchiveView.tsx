@@ -168,7 +168,7 @@ interface RowError {
 }
 
 export function LegacyArchiveView() {
-  const { profile, isAdmin, canManageDirectoryAndFinance, notify, confirmAction, t } = useApp();
+  const { profile, isAdmin, canDelete, canManageDirectoryAndFinance, notify, confirmAction, t } = useApp();
   const [loading, setLoading] = useState(true);
   const [batches, setBatches] = useState<LegacyBatch[]>([]);
   const [activeBatch, setActiveBatch] = useState<LegacyBatch | null>(null);
@@ -692,7 +692,7 @@ export function LegacyArchiveView() {
                     {formatDateTime(b.createdAt)}
                   </td>
                   <td className="px-4 py-2.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                    {isAdmin && (
+                    {canDelete && (
                       <button
                         type="button"
                         onClick={() => handleDeleteBatch(b)}

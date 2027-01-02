@@ -49,7 +49,7 @@ const FIELD_TYPES: DynamicFieldType[] = [
 ];
 
 export function DynamicListsView({ focusId }: { focusId?: string }) {
-  const { profile, isAdmin, canManageEventsAndLists, notify, confirmAction, t } = useApp();
+  const { profile, isAdmin, canDelete, canManageEventsAndLists, notify, confirmAction, t } = useApp();
   const [loading, setLoading] = useState(true);
   const [lists, setLists] = useState<DynamicList[]>([]);
   const [events, setEvents] = useState<EventRecord[]>([]);
@@ -573,7 +573,7 @@ export function DynamicListsView({ focusId }: { focusId?: string }) {
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
                     )}
-                    {isAdmin && (
+                    {canDelete && (
                       <button
                         type="button"
                         onClick={() => handleDeleteList(l)}

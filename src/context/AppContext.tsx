@@ -1,8 +1,16 @@
 import { collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getRolePermissions } from '../lib/firestoreService';
 import { getTranslations, type TranslationKey } from '../lib/i18n';
-import type { Language, UserProfile } from '../types/models';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  type Language,
+  type PermissionKey,
+  type PermissionLevel,
+  type RolePermissionsConfig,
+  type UserProfile,
+} from '../types/models';
 
 export interface ToastItem {
   id: string;
@@ -28,8 +36,22 @@ interface AppContextValue {
 
   isActiveMember: boolean;
   isAdmin: boolean;
+  canManageUsers: boolean;
+  canManageCompanies: boolean;
+  canManageContacts: boolean;
+  canManageEvents: boolean;
+  canManageFinance: boolean;
+  canManageLists: boolean;
+  canManageArchive: boolean;
+  canDelete: boolean;
+  canExport: boolean;
+  canViewReports: boolean;
   canManageDirectoryAndFinance: boolean;
   canManageEventsAndLists: boolean;
+
+  rolePermissions: RolePermissionsConfig;
+  updateRolePermissionsState: (next: RolePermissionsConfig) => void;
+  hasPermission: (key: PermissionKey, requiredLevel?: 'view' | 'manage' | 'full') => boolean;
 
   lang: Language;
   setLang: (lang: Language) => void;
@@ -81,6 +103,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [rolePermissions, setRolePermissions] = useState<RolePermissionsConfig>(DEFAULT_ROLE_PERMISSIONS);
 
   const [lang, setLangState] = useState<Language>(() => {
     try {
@@ -127,6 +150,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const loadSession = useCallback(async () => {
     try {
       await ensureDefaultAdmin();
+      try {
+        const perms = await getRolePermissions();
+        setRolePermissions(perms);
+      } catch (pErr) {
+        console.warn('Role permissions load warning:', pErr);
+      }
+
       const storedUid = localStorage.getItem(SESSION_UID_KEY);
       if (!storedUid) {
         setProfile(null);
@@ -219,15 +249,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const dict = useMemo(() => getTranslations(lang), [lang]);
   const t = useCallback((key: TranslationKey) => dict[key] ?? key, [dict]);
 
+  const updateRolePermissionsState = useCallback((next: RolePermissionsConfig) => {
+    setRolePermissions(next);
+  }, []);
+
+  const hasPermission = useCallback(
+    (key: PermissionKey, requiredLevel: 'view' | 'manage' | 'full' = 'view'): boolean => {
+      if (!profile || profile.status !== 'active') return false;
+      if (profile.role === 'admin') return true;
+
+      let level: PermissionLevel | undefined = profile.customPermissions?.[key];
+      if (!level) {
+        const role = profile.role as 'admin' | 'manager' | 'coordinator' | 'viewer';
+        level = rolePermissions[role]?.[key] ?? 'none';
+      }
+
+      if (level === 'none') return false;
+      if (requiredLevel === 'view') {
+        return level === 'view' || level === 'manage' || level === 'full';
+      }
+      if (requiredLevel === 'manage') {
+        return level === 'manage' || level === 'full';
+      }
+      if (requiredLevel === 'full') {
+        return level === 'full';
+      }
+      return false;
+    },
+    [profile, rolePermissions]
+  );
+
   const isActive = profile?.status === 'active';
   const isAdmin = Boolean(isActive && profile?.role === 'admin');
-  const canManageDirectoryAndFinance = Boolean(
-    isActive && (profile?.role === 'admin' || profile?.role === 'manager')
-  );
-  const canManageEventsAndLists = Boolean(
-    isActive &&
-      (profile?.role === 'admin' || profile?.role === 'manager' || profile?.role === 'coordinator')
-  );
+  const canManageUsers = Boolean(isActive && (isAdmin || hasPermission('users', 'full')));
+  const canManageCompanies = Boolean(isActive && hasPermission('companies', 'manage'));
+  const canManageContacts = Boolean(isActive && hasPermission('companies', 'manage'));
+  const canManageEvents = Boolean(isActive && hasPermission('events', 'manage'));
+  const canManageFinance = Boolean(isActive && hasPermission('finance', 'manage'));
+  const canManageLists = Boolean(isActive && hasPermission('lists', 'manage'));
+  const canManageArchive = Boolean(isActive && hasPermission('archive', 'manage'));
+  const canDelete = Boolean(isActive && (isAdmin || hasPermission('deletion', 'full')));
+  const canExport = Boolean(isActive && (isAdmin || hasPermission('export', 'view')));
+  const canViewReports = Boolean(isActive && (isAdmin || hasPermission('reports', 'view')));
+
+  const canManageDirectoryAndFinance = Boolean(canManageCompanies || canManageFinance);
+  const canManageEventsAndLists = Boolean(canManageEvents || canManageLists);
   const isActiveMember = Boolean(
     isActive &&
       (profile?.role === 'admin' ||
@@ -246,8 +312,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshProfile,
       isActiveMember,
       isAdmin,
+      canManageUsers,
+      canManageCompanies,
+      canManageContacts,
+      canManageEvents,
+      canManageFinance,
+      canManageLists,
+      canManageArchive,
+      canDelete,
+      canExport,
+      canViewReports,
       canManageDirectoryAndFinance,
       canManageEventsAndLists,
+      rolePermissions,
+      updateRolePermissionsState,
+      hasPermission,
       lang,
       setLang,
       t,
@@ -267,8 +346,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshProfile,
       isActiveMember,
       isAdmin,
+      canManageUsers,
+      canManageCompanies,
+      canManageContacts,
+      canManageEvents,
+      canManageFinance,
+      canManageLists,
+      canManageArchive,
+      canDelete,
+      canExport,
+      canViewReports,
       canManageDirectoryAndFinance,
       canManageEventsAndLists,
+      rolePermissions,
+      updateRolePermissionsState,
+      hasPermission,
       lang,
       setLang,
       t,

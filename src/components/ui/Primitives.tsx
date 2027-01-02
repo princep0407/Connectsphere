@@ -66,7 +66,8 @@ export function ExportGroup({
   count?: number;
   label?: string;
 }) {
-  const { t } = useApp();
+  const { t, canExport } = useApp();
+  if (!canExport) return null;
   const suffix = typeof count === 'number' ? ` (${count})` : '';
   return (
     <div className="inline-flex flex-wrap sm:flex-nowrap items-stretch max-w-full rounded-md border border-slate-200 bg-white overflow-hidden no-print">

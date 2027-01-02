@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getCountFromServer,
   getDoc,
@@ -28,6 +29,7 @@ import {
   type CompanyOwner,
   type CompanyReference,
   type Contact,
+  DEFAULT_ROLE_PERMISSIONS,
   type DynamicFieldDef,
   type DynamicList,
   type DynamicListEntry,
@@ -40,6 +42,9 @@ import {
   ORG_ID,
   type PaymentMode,
   type PaymentRecord,
+  type PermissionKey,
+  type PermissionLevel,
+  type RolePermissionsConfig,
   type UserProfile,
   type UserRole,
   type UserStatus,
@@ -1485,3 +1490,76 @@ export async function updateUserPassword(
     handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
   }
 }
+
+export async function getRolePermissions(): Promise<RolePermissionsConfig> {
+  try {
+    const snap = await getDoc(doc(db, 'users', '__role_permissions_config'));
+    if (snap.exists()) {
+      const data = snap.data();
+      const perms = data?.permissions as Partial<RolePermissionsConfig> | undefined;
+      if (perms) {
+        return {
+          admin: { ...DEFAULT_ROLE_PERMISSIONS.admin, ...(perms.admin || {}) },
+          manager: { ...DEFAULT_ROLE_PERMISSIONS.manager, ...(perms.manager || {}) },
+          coordinator: { ...DEFAULT_ROLE_PERMISSIONS.coordinator, ...(perms.coordinator || {}) },
+          viewer: { ...DEFAULT_ROLE_PERMISSIONS.viewer, ...(perms.viewer || {}) },
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Could not fetch custom role permissions, using defaults:', err);
+  }
+  return DEFAULT_ROLE_PERMISSIONS;
+}
+
+export async function saveRolePermissions(
+  permissions: RolePermissionsConfig,
+  actor: UserProfile
+): Promise<void> {
+  try {
+    await setDoc(
+      doc(db, 'users', '__role_permissions_config'),
+      {
+        uid: '__role_permissions_config',
+        permissions,
+        updatedAt: serverTimestamp(),
+        updatedBy: actor.displayName,
+      },
+      { merge: true }
+    );
+    void logActivity({
+      entityType: 'user',
+      action: 'updated',
+      title: `System Role Permissions matrix updated`,
+      actorUid: actor.uid,
+      actorName: actor.displayName,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'users/__role_permissions_config');
+  }
+}
+
+export async function updateUserCustomPermissions(
+  targetUid: string,
+  customPermissions: Partial<Record<PermissionKey, PermissionLevel>> | null,
+  actor: UserProfile
+): Promise<void> {
+  try {
+    const payload = customPermissions
+      ? { customPermissions, updatedAt: serverTimestamp() }
+      : { customPermissions: deleteField(), updatedAt: serverTimestamp() };
+    await updateDoc(doc(db, 'users', targetUid), payload);
+    void logActivity({
+      entityType: 'user',
+      action: 'updated',
+      title: customPermissions
+        ? `Custom permissions assigned to user`
+        : `Custom permissions reset to role defaults`,
+      actorUid: actor.uid,
+      actorName: actor.displayName,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
+  }
+}
+

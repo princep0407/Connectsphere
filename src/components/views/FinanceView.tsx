@@ -72,7 +72,7 @@ const EMPTY_PAY = {
 };
 
 export function FinanceView({ focusId }: { focusId?: string }) {
-  const { profile, isAdmin, canManageDirectoryAndFinance, notify, confirmAction, t } = useApp();
+  const { profile, isAdmin, canDelete, canManageDirectoryAndFinance, notify, confirmAction, t } = useApp();
   const [loading, setLoading] = useState(true);
   const [commitments, setCommitments] = useState<Commitment[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -579,7 +579,7 @@ export function FinanceView({ focusId }: { focusId?: string }) {
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      {isAdmin && (
+                      {canDelete && (
                         <button
                           type="button"
                           onClick={() => handleDeleteCommitment(cm)}
@@ -1037,7 +1037,7 @@ export function FinanceView({ focusId }: { focusId?: string }) {
                           <Printer className="h-3.5 w-3.5" />
                           {t('receipt')}
                         </Button>
-                        {isAdmin && (
+                        {canDelete && (
                           <button
                             type="button"
                             onClick={() => handleDeletePayment(p)}

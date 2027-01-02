@@ -67,7 +67,7 @@ const EMPTY_FORM = {
 };
 
 export function CompaniesView({ focusId }: { focusId?: string }) {
-  const { profile, isAdmin, canManageDirectoryAndFinance, notify, confirmAction, t } = useApp();
+  const { profile, isAdmin, canDelete, canManageDirectoryAndFinance, notify, confirmAction, t } = useApp();
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -721,7 +721,7 @@ export function CompaniesView({ focusId }: { focusId?: string }) {
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
                         )}
-                        {isAdmin && (
+                        {canDelete && (
                           <button
                             type="button"
                             onClick={() => handleDelete(c)}

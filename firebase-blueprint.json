@@ -11,6 +11,7 @@
         "photoURL": { "type": "string", "maxLength": 500 },
         "role": { "type": "string", "enum": ["admin", "manager", "coordinator", "viewer", "pending"] },
         "status": { "type": "string", "enum": ["active", "pending", "disabled"] },
+        "customPermissions": { "type": "object", "description": "Optional per-controller granular permission level overrides for this user account." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

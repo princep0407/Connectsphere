@@ -50,7 +50,7 @@ const EMPTY_FORM = {
 };
 
 export function ContactsView({ focusId }: { focusId?: string }) {
-  const { profile, isAdmin, canManageDirectoryAndFinance, notify, confirmAction, t } = useApp();
+  const { profile, isAdmin, canDelete, canManageDirectoryAndFinance, notify, confirmAction, t } = useApp();
   const [loading, setLoading] = useState(true);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -364,7 +364,7 @@ export function ContactsView({ focusId }: { focusId?: string }) {
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
                         )}
-                        {isAdmin && (
+                        {canDelete && (
                           <button
                             type="button"
                             onClick={() => handleDelete(ct)}

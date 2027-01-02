@@ -77,7 +77,7 @@ const EMPTY_REG = {
 };
 
 export function EventsView({ focusId }: { focusId?: string }) {
-  const { profile, isAdmin, canManageEventsAndLists, notify, confirmAction, t } = useApp();
+  const { profile, isAdmin, canDelete, canManageEventsAndLists, notify, confirmAction, t } = useApp();
   const [loading, setLoading] = useState(true);
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -1345,7 +1345,7 @@ export function EventsView({ focusId }: { focusId?: string }) {
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
                           )}
-                          {isAdmin && (
+                          {canDelete && (
                             <button
                               type="button"
                               onClick={() => handleDeleteEvent(ev)}

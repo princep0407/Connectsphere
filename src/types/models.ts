@@ -60,6 +60,71 @@ export interface CompanyReference {
   phone: string;
 }
 
+export type PermissionLevel = 'full' | 'manage' | 'view' | 'none';
+
+export type PermissionKey =
+  | 'users'
+  | 'companies'
+  | 'events'
+  | 'finance'
+  | 'lists'
+  | 'archive'
+  | 'reports'
+  | 'export'
+  | 'deletion';
+
+export type RolePermissionsConfig = Record<
+  'admin' | 'manager' | 'coordinator' | 'viewer',
+  Record<PermissionKey, PermissionLevel>
+>;
+
+export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsConfig = {
+  admin: {
+    users: 'full',
+    companies: 'full',
+    events: 'full',
+    finance: 'full',
+    lists: 'full',
+    archive: 'full',
+    reports: 'full',
+    export: 'full',
+    deletion: 'full',
+  },
+  manager: {
+    users: 'none',
+    companies: 'manage',
+    events: 'manage',
+    finance: 'manage',
+    lists: 'manage',
+    archive: 'manage',
+    reports: 'full',
+    export: 'full',
+    deletion: 'none',
+  },
+  coordinator: {
+    users: 'none',
+    companies: 'view',
+    events: 'manage',
+    finance: 'view',
+    lists: 'manage',
+    archive: 'view',
+    reports: 'full',
+    export: 'full',
+    deletion: 'none',
+  },
+  viewer: {
+    users: 'none',
+    companies: 'view',
+    events: 'view',
+    finance: 'view',
+    lists: 'view',
+    archive: 'view',
+    reports: 'full',
+    export: 'full',
+    deletion: 'none',
+  },
+};
+
 export interface UserProfile {
   uid: string;
   userId: string;
@@ -69,6 +134,7 @@ export interface UserProfile {
   photoURL?: string;
   role: UserRole;
   status: UserStatus;
+  customPermissions?: Partial<Record<PermissionKey, PermissionLevel>>;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
