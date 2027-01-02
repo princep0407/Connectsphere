@@ -21,7 +21,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import type { NavSection } from './types/models';
 
 function ConnectSphereApp() {
-  const { authReady, profile, isActiveMember } = useApp();
+  const { authReady, profile, isActiveMember, isAdmin } = useApp();
   const [section, setSection] = useState<NavSection>('dashboard');
   const [focusId, setFocusId] = useState<string | undefined>(undefined);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -61,7 +61,7 @@ function ConnectSphereApp() {
       {section === 'finance' && <FinanceView focusId={focusId} />}
       {section === 'archive' && <LegacyArchiveView />}
       {section === 'reports' && <ReportsView onNavigate={handleNavigate} />}
-      {section === 'users' && <UsersView />}
+      {section === 'users' && (isAdmin ? <UsersView /> : <DashboardView onNavigate={(s) => handleNavigate(s)} />)}
 
       <QuickSearchModal
         open={searchOpen}

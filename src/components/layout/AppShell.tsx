@@ -57,7 +57,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: 'navGroupAdmin',
     items: [
-      { id: 'users', labelKey: 'navUsers', icon: <ShieldCheck className="h-4 w-4" /> },
+      { id: 'users', labelKey: 'navUsers', icon: <ShieldCheck className="h-4 w-4" />, adminOnly: true },
     ],
   },
 ];
@@ -85,7 +85,7 @@ export function AppShell({
   onOpenSearch: () => void;
   children: React.ReactNode;
 }) {
-  const { profile, logOut, lang, setLang, t } = useApp();
+  const { profile, isAdmin, logOut, lang, setLang, t } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
 
@@ -136,34 +136,38 @@ export function AppShell({
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Main navigation">
-        {NAV_GROUPS.map((group) => (
-          <div key={group.labelKey} className="space-y-1">
-            <div className="px-2.5 pb-1 text-[11px] font-medium text-slate-400">
-              {t(group.labelKey)}
+        {NAV_GROUPS.map((group) => {
+          const visibleItems = group.items.filter((item) => !item.adminOnly || isAdmin);
+          if (visibleItems.length === 0) return null;
+          return (
+            <div key={group.labelKey} className="space-y-1">
+              <div className="px-2.5 pb-1 text-[11px] font-medium text-slate-400">
+                {t(group.labelKey)}
+              </div>
+              {visibleItems.map((item) => {
+                const active = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectSection(item.id);
+                      setMobileOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-indigo-50 text-indigo-800 font-medium'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className={active ? 'text-indigo-700' : 'text-slate-400'}>{item.icon}</span>
+                    <span className="truncate">{t(item.labelKey)}</span>
+                  </button>
+                );
+              })}
             </div>
-            {group.items.map((item) => {
-              const active = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectSection(item.id);
-                    setMobileOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors duration-150 whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-indigo-50 text-indigo-800 font-medium'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  <span className={active ? 'text-indigo-700' : 'text-slate-400'}>{item.icon}</span>
-                  <span className="truncate">{t(item.labelKey)}</span>
-                </button>
-              );
-            })}
-          </div>
-        ))}
+          );
+        })}
       </nav>
 
       <div className="border-t border-slate-200 p-3 space-y-2.5">
