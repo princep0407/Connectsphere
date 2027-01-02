@@ -1,4 +1,4 @@
-import { KeyRound, Plus, ShieldCheck } from 'lucide-react';
+import { Check, Info, KeyRound, Plus, Shield, ShieldCheck, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { listUsers, saveUserByAdmin, updateUserAccess, updateUserPassword } from '../../lib/firestoreService';
@@ -6,12 +6,170 @@ import { formatDateTime } from '../../lib/format';
 import type { UserProfile, UserRole, UserStatus } from '../../types/models';
 import { Button, EmptyState, Field, Modal, SectionHeader, SelectInput, SkeletonRows, TextInput } from '../ui/Primitives';
 
+interface ControllerPermission {
+  key: string;
+  name: string;
+  description: string;
+  admin: string;
+  manager: string;
+  coordinator: string;
+  viewer: string;
+}
+
+export function RolePermissionsTable() {
+  const { t } = useApp();
+
+  const permissions: ControllerPermission[] = [
+    {
+      key: 'users',
+      name: t('navUsers'),
+      description: 'Account creation, role assignments, activation, password reset',
+      admin: t('permAccessFull'),
+      manager: t('permAccessNone'),
+      coordinator: t('permAccessNone'),
+      viewer: t('permAccessNone'),
+    },
+    {
+      key: 'companies',
+      name: t('navCompanies') + ' & ' + t('navContacts'),
+      description: 'Add, edit, link companies and contacts, sync directory',
+      admin: t('permAccessFull'),
+      manager: t('permAccessManage'),
+      coordinator: t('permAccessViewExport'),
+      viewer: t('permAccessViewExport'),
+    },
+    {
+      key: 'events',
+      name: t('navEvents'),
+      description: 'Create events, yearly editions, participant registrations, attendance',
+      admin: t('permAccessFull'),
+      manager: t('permAccessManage'),
+      coordinator: t('permAccessManage'),
+      viewer: t('permAccessViewExport'),
+    },
+    {
+      key: 'finance',
+      name: t('navFinance'),
+      description: 'Seva commitments, record payments, pending balances, receipts',
+      admin: t('permAccessFull'),
+      manager: t('permAccessManage'),
+      coordinator: t('permAccessViewExport'),
+      viewer: t('permAccessViewExport'),
+    },
+    {
+      key: 'lists',
+      name: t('navLists'),
+      description: 'Custom dynamic lists, typed field schemas, entry management',
+      admin: t('permAccessFull'),
+      manager: t('permAccessManage'),
+      coordinator: t('permAccessManage'),
+      viewer: t('permAccessViewExport'),
+    },
+    {
+      key: 'archive',
+      name: t('navArchive'),
+      description: 'Import Excel / CSV workbooks, map columns, legacy row search',
+      admin: t('permAccessFull'),
+      manager: t('permAccessManage'),
+      coordinator: t('permAccessViewExport'),
+      viewer: t('permAccessViewExport'),
+    },
+    {
+      key: 'reports',
+      name: t('navReports'),
+      description: 'Executive KPIs, company & event spotlight analytics, charts',
+      admin: t('permAccessFull'),
+      manager: t('permAccessFull'),
+      coordinator: t('permAccessFull'),
+      viewer: t('permAccessFull'),
+    },
+    {
+      key: 'export',
+      name: t('exportLabel') + ' & ' + t('print'),
+      description: 'CSV, Excel (.xlsx), formatted PDF documents, and print sheets',
+      admin: t('permAccessFull'),
+      manager: t('permAccessFull'),
+      coordinator: t('permAccessFull'),
+      viewer: t('permAccessFull'),
+    },
+    {
+      key: 'deletion',
+      name: t('permDeleteAccess'),
+      description: 'Permanent record deletion across all system modules',
+      admin: t('permAccessFull'),
+      manager: t('permAccessNone'),
+      coordinator: t('permAccessNone'),
+      viewer: t('permAccessNone'),
+    },
+  ];
+
+  const renderBadge = (val: string) => {
+    if (val === t('permAccessFull')) {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800">
+          <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+          <span>{val}</span>
+        </span>
+      );
+    }
+    if (val === t('permAccessManage')) {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-indigo-700">
+          <Check className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+          <span>{val}</span>
+        </span>
+      );
+    }
+    if (val === t('permAccessViewExport')) {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs text-slate-600">
+          <span>{val}</span>
+        </span>
+      );
+    }
+    return <span className="text-xs text-slate-400 font-mono">—</span>;
+  };
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
+              <th className="px-4 py-3 min-w-[200px]">{t('permFeature')}</th>
+              <th className="px-4 py-3 min-w-[130px] font-bold text-slate-900">{t('roleAdmin')}</th>
+              <th className="px-4 py-3 min-w-[140px]">{t('roleManager')}</th>
+              <th className="px-4 py-3 min-w-[140px]">{t('roleCoordinator')}</th>
+              <th className="px-4 py-3 min-w-[130px]">{t('roleViewer')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {permissions.map((p) => (
+              <tr key={p.key} className="hover:bg-slate-50/60 transition-colors">
+                <td className="px-4 py-3">
+                  <div className="font-semibold text-slate-900">{p.name}</div>
+                  <div className="text-xs text-slate-500">{p.description}</div>
+                </td>
+                <td className="px-4 py-3">{renderBadge(p.admin)}</td>
+                <td className="px-4 py-3">{renderBadge(p.manager)}</td>
+                <td className="px-4 py-3">{renderBadge(p.coordinator)}</td>
+                <td className="px-4 py-3">{renderBadge(p.viewer)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export function UsersView() {
   const { profile, isAdmin, notify, t } = useApp();
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [savingUid, setSavingUid] = useState<string | null>(null);
 
+  const [matrixModalOpen, setMatrixModalOpen] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [newUserId, setNewUserId] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -95,13 +253,28 @@ export function UsersView() {
 
   if (!isAdmin) {
     return (
-      <div className="space-y-5">
-        <SectionHeader title={t('usersTitle')} subtitle={t('usersSubtitle')} />
-        <EmptyState
-          icon={<ShieldCheck className="h-5 w-5" />}
-          title={t('usersTitle')}
-          description={t('adminOnlyNotice')}
+      <div className="space-y-6">
+        <SectionHeader
+          title={t('roleMatrixTitle')}
+          subtitle={t('roleMatrixSubtitle')}
         />
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="rounded-lg bg-indigo-600/10 p-2 text-indigo-700">
+              <Shield className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Your Current Account Role</div>
+              <div className="text-sm font-semibold text-indigo-900 capitalize">
+                {profile?.role ? t(`role${profile.role.charAt(0).toUpperCase() + profile.role.slice(1)}` as any) : 'Viewer'} · {profile?.displayName}
+              </div>
+            </div>
+          </div>
+          <span className="text-xs text-slate-500 sm:text-right">
+            {t('adminOnlyNotice')}
+          </span>
+        </div>
+        <RolePermissionsTable />
       </div>
     );
   }
@@ -112,10 +285,16 @@ export function UsersView() {
         title={t('usersTitle')}
         subtitle={t('usersSubtitle')}
         actions={
-          <Button variant="primary" size="sm" onClick={() => setAddModalOpen(true)}>
-            <Plus className="h-4 w-4" />
-            {t('addUser')}
-          </Button>
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setMatrixModalOpen(true)}>
+              <ShieldCheck className="h-4 w-4 text-indigo-700" />
+              <span>{t('roleMatrixTitle')}</span>
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setAddModalOpen(true)}>
+              <Plus className="h-4 w-4" />
+              <span>{t('addUser')}</span>
+            </Button>
+          </>
         }
       />
 
@@ -200,6 +379,42 @@ export function UsersView() {
           </table>
         </div>
       )}
+
+      {/* Embedded Role Permissions & Access Guide */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-indigo-700 shrink-0" />
+            <h2 className="text-sm font-semibold text-slate-900">{t('roleMatrixTitle')}</h2>
+          </div>
+          <span className="text-xs text-slate-500">4 Active System Roles (Admin · Manager · Coordinator · Viewer)</span>
+        </div>
+        <p className="text-xs text-slate-500">
+          {t('roleMatrixSubtitle')}
+        </p>
+        <RolePermissionsTable />
+      </div>
+
+      {/* Role Permissions Matrix Modal */}
+      <Modal
+        open={matrixModalOpen}
+        title={t('roleMatrixTitle')}
+        subtitle={t('roleMatrixSubtitle')}
+        onClose={() => setMatrixModalOpen(false)}
+        maxWidth="max-w-4xl"
+        footer={
+          <Button variant="primary" onClick={() => setMatrixModalOpen(false)}>
+            {t('close')}
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-600 leading-relaxed">
+            ConnectSphere enforces a 4-tier Role-Based Access Control (RBAC) architecture. Every action and database mutation is validated both on the client controllers and server-side Firestore security rules.
+          </p>
+          <RolePermissionsTable />
+        </div>
+      </Modal>
 
       {/* Add User Modal */}
       <Modal
