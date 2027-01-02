@@ -78,6 +78,12 @@ const en = {
   pendingHint: 'Please contact your workspace administrator to assign your role (Viewer, Coordinator, Manager, or Admin).',
   disabledTitle: 'Account Disabled',
   disabledDesc: 'Your access to ConnectSphere has been suspended. Please contact your administrator.',
+  botGuide: 'Website Guide Bot',
+  botWelcome: 'Explore ConnectSphere',
+  quickDemoCredentials: 'Quick Demo: admin / admin123',
+  autoFill: 'Auto-fill',
+  openBotTour: 'Tour Website with Bot',
+  loginHelperText: 'Default credentials for review: User ID "admin", Password "admin123"',
 
   // Roles & statuses
   roleAdmin: 'Admin',
@@ -462,6 +468,12 @@ const gu: typeof en = {
   pendingHint: 'કૃપા કરીને તમારા એડમિનિસ્ટ્રેટરનો સંપર્ક કરીને રોલ મંજૂર કરાવો (વ્યૂઅર, કોઓર્ડિનેટર, મેનેજર અથવા એડમિન).',
   disabledTitle: 'એકાઉન્ટ નિષ્ક્રિય છે',
   disabledDesc: 'ConnectSphere માં તમારો પ્રવેશ બંધ કરવામાં આવ્યો છે. એડમિનિસ્ટ્રેટરનો સંપર્ક કરો.',
+  botGuide: 'વેબસાઇટ ગાઇડ બોટ',
+  botWelcome: 'કનેક્ટસ્ફીયર પરિચય',
+  quickDemoCredentials: 'ઝડપી ડેમો: admin / admin123',
+  autoFill: 'ઓટો-ફિલ',
+  openBotTour: 'બોટ સાથે વેબસાઇટ સમજો',
+  loginHelperText: 'સમીક્ષા માટે મૂળભૂત વિગતો: યુઝર આઈડી "admin", પાસવર્ડ "admin123"',
 
   // Roles & statuses
   roleAdmin: 'એડમિન',
